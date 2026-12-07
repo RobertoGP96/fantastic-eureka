@@ -66,10 +66,11 @@ export async function AccountCardWidget({
         },
       })
     : [];
-  // Últimos movimientos en orden cronológico (el más reciente al final).
-  const rows = transactions
-    .map((tx) => toTxRow(tx, account.id, account.currency))
-    .reverse();
+  // Últimos movimientos, del más reciente al más antiguo (el orden ya viene
+  // de la consulta: aquí NO se invierte).
+  const rows = transactions.map((tx) =>
+    toTxRow(tx, account.id, account.currency)
+  );
 
   return (
     <div className="flex h-full flex-col gap-3">

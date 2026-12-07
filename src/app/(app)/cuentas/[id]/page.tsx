@@ -96,10 +96,11 @@ export default async function CuentaDetallePage({
   // el cliente sin volver al servidor).
   const activity = activityDeltas(account.id, ledger);
 
-  // Últimos movimientos en orden cronológico (el más reciente al final).
-  const rows = transactions
-    .map((tx) => toTxRow(tx, account.id, account.currency))
-    .reverse();
+  // Últimos movimientos, del más reciente al más antiguo (el orden ya viene
+  // de la consulta: aquí NO se invierte).
+  const rows = transactions.map((tx) =>
+    toTxRow(tx, account.id, account.currency)
+  );
 
   const balance = fmtMinorParts(balanceMinor, account.currency);
   const typeLabel =
