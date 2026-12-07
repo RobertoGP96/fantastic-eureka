@@ -125,13 +125,14 @@ export default async function MovimientosPage({
     .slice(0, 8);
   const maxCategory = topCategories[0]?.[1] ?? 0;
 
-  // Orden cronológico ascendente (el más reciente al final). Con filtro de
-  // cuenta, las filas se pintan desde SU perspectiva: una transferencia
-  // recibida entra en positivo y en la moneda de esa cuenta.
+  // Del más reciente al más antiguo: el orden ya viene de la consulta, aquí
+  // NO se invierte. Con filtro de cuenta, las filas se pintan desde SU
+  // perspectiva: una transferencia recibida entra en positivo y en la moneda
+  // de esa cuenta.
   const perspective = filters.cuenta || undefined;
-  const rows = transactions
-    .map((tx) => toTxRow(tx, perspective, tx.counterCurrency ?? undefined))
-    .reverse();
+  const rows = transactions.map((tx) =>
+    toTxRow(tx, perspective, tx.counterCurrency ?? undefined)
+  );
   const hiddenCount = totalCount - transactions.length;
 
   // Aviso de monedas sin tasa: un solo nodo que va al pie de «Gastos por

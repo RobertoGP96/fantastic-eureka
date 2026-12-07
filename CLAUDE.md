@@ -258,6 +258,14 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   se calculan tras montar (`now` vive en estado) porque la zona horaria del
   servidor rompería la hidratación; los totales del período
   (entradas/salidas/neto) hacen también de leyenda.
+- **Orden de los listados de movimientos**: SIEMPRE del más reciente al más
+  antiguo, tal cual sale de la consulta (`occurredAt desc`, desempate
+  `createdAt desc`): `/movimientos`, «Movimientos recientes» del detalle de
+  cuenta, el gadget de cuenta de Inicio y `/compartir/[token]`. A petición
+  del usuario (2026-11-27) — NO invertir las filas al pintar (un `.reverse()`
+  de agosto dejaba el más reciente al final). Lo vigila
+  `e2e/registrar-gasto.spec.ts`. El CSV de `/api/export` NO entra en esta
+  regla: sigue en orden ascendente.
 - **Detalle de movimiento**: `/movimientos/[id]` (todas las filas de
   `tx-list.tsx` enlazan ahí). Muestra cuentas origen/destino, monto original
   multi-moneda, tasa (`fmtRate`, counterCurrency por 1 de la moneda del
