@@ -21,6 +21,19 @@ test("registrar un gasto baja el saldo de la cuenta", async ({ page }) => {
   });
   await expect(movimientos).toContainText("Alimentación");
   await expect(movimientos).toContainText("1 250 CUP");
+  // Del más reciente al más antiguo: el gasto recién registrado va ARRIBA,
+  // por encima del «Saldo inicial» con que se creó la cuenta.
+  await expect(movimientos.getByRole("link")).toHaveText([
+    /Alimentación/,
+    /Saldo inicial/,
+  ]);
+
+  // El mismo orden en la lista de movimientos (acotada a esta cuenta).
+  const accountId = new URL(page.url()).pathname.split("/").pop();
+  await page.goto(`/movimientos?cuenta=${accountId}`);
+  await expect(
+    page.getByRole("link", { name: /Alimentación|Saldo inicial/ })
+  ).toHaveText([/Alimentación/, /Saldo inicial/]);
 
   await page.goto("/");
   const card = page.getByRole("link", { name });
