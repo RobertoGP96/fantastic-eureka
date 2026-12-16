@@ -25,12 +25,14 @@ const DAY_TITLE = new Intl.DateTimeFormat("es", {
   year: "numeric",
 });
 
-// Tamaño del punto: 10 px, y 12 px cuando la columna de contenido es ancha
-// (en una tarjeta a todo el ancho caben así las 53 semanas sin sobrar media
-// tarjeta). Cadenas literales para el escáner de Tailwind.
-const DOT = "size-2.5 @4xl/main:size-3";
-const DOT_W = "w-2.5 @4xl/main:w-3";
-const DOT_H = "h-2.5 @4xl/main:h-3";
+// Tamaño del punto: 10 px, y 12 px cuando el PROPIO gadget es ancho (a todo
+// el ancho del panel caben así las 53 semanas sin sobrar media tarjeta). Se
+// mide la celda del panel bento (`@container/widget`), no la columna de la
+// página: con la página ancha, un gadget pequeño agrandaba los puntos y
+// recortaba todavía más semanas. Cadenas literales para el escáner de Tailwind.
+const DOT = "size-2.5 @4xl/widget:size-3";
+const DOT_W = "w-2.5 @4xl/widget:w-3";
+const DOT_H = "h-2.5 @4xl/widget:h-3";
 
 // Lunes, miércoles y viernes: las filas alternas bastan para orientarse.
 const WEEKDAY_LABELS = ["L", "", "X", "", "V", "", ""];

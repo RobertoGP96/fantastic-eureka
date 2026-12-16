@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Wand2 } from "lucide-react";
+import { FormError } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -87,14 +88,18 @@ export function DenominationBreakdownField({
 
   return (
     // Panel interior neutro dentro de la tarjeta del formulario (sin borde ni
-    // tinte de acento). En móvil (`max-sm:`) va A SANGRE: `-mx-4` compensa el
-    // p-4 de la <Card> que lo contiene y la lista pierde su marco lateral.
+    // tinte de acento). Con la tarjeta estrecha va A SANGRE: `-mx-4` compensa
+    // el p-4 de la <Card> que lo contiene y la lista pierde su marco lateral.
     // Con panel + lista + fila anidados, a 375 px quedaban ~70 px para la
     // denominación y el «quedan N» de las salidas se cortaba.
-    <div className="flex flex-col gap-2.5 rounded-xl bg-subtle p-3.5 max-sm:-mx-4 max-sm:rounded-none max-sm:border-y max-sm:border-line max-sm:px-0">
+    // El corte es por el ancho de ESA tarjeta (`@md:`), no del viewport: la
+    // tarjeta del formulario debe ser `@container` con p-4 (las de /registrar
+    // y de editar movimiento lo son). Con la barra lateral abierta la tarjeta
+    // puede ser estrecha en una pantalla ancha.
+    <div className="-mx-4 flex flex-col gap-2.5 border-y border-line bg-subtle py-3.5 @md:mx-0 @md:rounded-xl @md:border-y-0 @md:px-3.5">
       {/* flex-wrap: si no caben en una línea, el botón baja bajo el título
           en vez de estrujarlo. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 max-sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 @md:px-0">
         <span className="text-sm font-medium text-ink-soft">
           {title}
         </span>
@@ -112,7 +117,7 @@ export function DenominationBreakdownField({
       {/* Las filas del contador no traen marco propio: lo pone quien las usa. */}
       <Card
         padding="none"
-        className="overflow-hidden max-sm:rounded-none max-sm:border-x-0"
+        className="overflow-hidden rounded-none border-x-0 @md:rounded-2xl @md:border-x"
       >
         <DenominationCounter
           denominations={rows}
@@ -125,7 +130,7 @@ export function DenominationBreakdownField({
         />
       </Card>
 
-      <div className="flex items-center justify-between gap-2 max-sm:px-4">
+      <div className="flex items-center justify-between gap-2 px-4 @md:px-0">
         <div className="flex flex-col">
           <span className="text-[11px] text-muted">Total del desglose</span>
           <span className="money text-xl font-semibold text-heading">
@@ -154,17 +159,15 @@ export function DenominationBreakdownField({
       </div>
 
       {drivesAmount && (
-        <span className="text-xs text-muted max-sm:px-4">
+        <span className="px-4 text-xs text-muted @md:px-0">
           El monto se rellena solo con lo que cuentes aquí. También puedes
           escribir el monto y usar «Sugerir distribución».
         </span>
       )}
 
-      {suggestError && (
-        <div className="rounded-lg bg-danger-bg px-3 py-2 text-xs font-medium text-danger max-sm:mx-4">
-          {suggestError}
-        </div>
-      )}
+      <FormError className="mx-4 px-3 py-2 text-xs @md:mx-0">
+        {suggestError}
+      </FormError>
     </div>
   );
 }

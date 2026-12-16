@@ -4,8 +4,10 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { IconPicker } from "@/components/icon-picker";
+import { IconTile } from "@/components/icon-tile";
 import { setAccountIcon } from "@/app/actions/account-actions";
 import { getAccountIcon } from "@/lib/account-icons";
+import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
 
 // Fila «Icono» de los ajustes de la cuenta: la fila entera es el botón que
@@ -24,11 +26,13 @@ export function AccountIconEditor({
   const { showToast } = useUI();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const Icon = getAccountIcon(icon, type);
 
   const pick = async (name: string | null) => {
     setSaving(true);
-    const result = await setAccountIcon({ accountId, icon: name });
+    // runAction: sin red la fila se reactiva y se ve el error.
+    const result = await runAction(() =>
+      setAccountIcon({ accountId, icon: name })
+    );
     setSaving(false);
     if (result.success) {
       showToast(name ? "Icono actualizado" : "Icono automático");
@@ -46,13 +50,11 @@ export function AccountIconEditor({
         onClick={() => setOpen((v) => !v)}
         disabled={saving}
         aria-expanded={open}
-        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card focus-visible:outline-none"
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card focus-visible:outline-none disabled:opacity-50"
       >
         <span className="text-sm font-medium text-ink-soft">Icono</span>
         <span className="flex items-center gap-2">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-chip text-brand-ink">
-            <Icon className="size-[18px]" />
-          </span>
+          <IconTile icon={getAccountIcon(icon, type)} />
           {open ? (
             <ChevronUp className="size-4 text-muted" />
           ) : (
@@ -61,9 +63,18 @@ export function AccountIconEditor({
         </span>
       </button>
       {open && (
-        <div className="pt-1 pb-2">
+        // Mientras guarda, la cuadrícula no admite otro toque: el icono
+        // elegido aún no ha llegado del servidor.
+        <fieldset disabled={saving} className="min-w-0 pt-1 pb-2">
+          <legend className="sr-only">Elige un icono</legend>
           <IconPicker value={icon} onChange={(name) => void pick(name)} />
-        </div>
+          {icon && (
+            <p className="mt-2 text-xs text-muted">
+              Toca el icono marcado para volver al automático del tipo de
+              cuenta.
+            </p>
+          )}
+        </fieldset>
       )}
     </div>
   );

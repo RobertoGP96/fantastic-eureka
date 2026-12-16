@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +37,7 @@ export function Converter({
   pairs: PairRateLite[];
   baseId: string | null;
 }) {
+  const amountId = useId();
   const [amount, setAmount] = useState("100");
   const [fromId, setFromId] = useState(
     currencies[1]?.id ?? currencies[0]?.id ?? ""
@@ -68,14 +69,22 @@ export function Converter({
 
   return (
     <div className="flex flex-col gap-3">
-      <Input
-        value={amount}
-        onChange={(e) => setAmount(e.target.value)}
-        inputMode="decimal"
-        placeholder="0"
-        aria-label="Monto a convertir"
-        className="money"
-      />
+      <div className="flex flex-col gap-1.5">
+        <label
+          htmlFor={amountId}
+          className="text-sm font-medium text-ink-soft"
+        >
+          Monto
+        </label>
+        <Input
+          id={amountId}
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          inputMode="decimal"
+          placeholder="0"
+          className="money"
+        />
+      </div>
       <div className="flex items-center gap-2">
         <Select value={fromId} onValueChange={setFromId}>
           <SelectTrigger
@@ -93,11 +102,12 @@ export function Converter({
             ))}
           </SelectContent>
         </Select>
-        {/* Misma altura que los selectores: 44 px táctil, 36 px escritorio. */}
+        {/* El botón de icono ya mide lo que los selectores: 44 px en táctil
+            y 36 px con ratón. */}
         <Button
           variant="outline"
           size="icon"
-          className="size-11 flex-none dense:size-9"
+          className="flex-none"
           onClick={() => {
             setFromId(toId);
             setToId(fromId);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   Select,
@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { assignAccountGroup } from "@/app/actions/group-actions";
+import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
 
 const NONE = "__none__";
@@ -31,35 +32,39 @@ export function GroupSelect({
   const router = useRouter();
   const { showToast } = useUI();
   const [saving, setSaving] = useState(false);
+  // El selector muestra el grupo que llega del servidor: sigue deshabilitado
+  // hasta que la página refrescada lo trae, para no elegir sobre uno viejo.
+  const [refreshing, startRefresh] = useTransition();
 
   const assign = async (value: string) => {
     setSaving(true);
-    const result = await assignAccountGroup({
-      accountId,
-      groupId: value === NONE ? null : value,
-    });
-    setSaving(false);
+    // runAction: sin red el selector se reactiva y se ve el error (antes se
+    // quedaba deshabilitado hasta recargar).
+    const result = await runAction(() =>
+      assignAccountGroup({
+        accountId,
+        groupId: value === NONE ? null : value,
+      })
+    );
     if (result.success) {
       showToast("Grupo actualizado");
-      router.refresh();
+      startRefresh(() => router.refresh());
     } else {
       showToast(result.error);
     }
+    setSaving(false);
   };
 
   return (
     <Select
       value={currentGroupId ?? NONE}
       onValueChange={(value) => void assign(value)}
-      disabled={saving}
+      disabled={saving || refreshing}
     >
       {/* min-w-0 + truncate: un nombre de grupo largo no desborda la fila
-          estrecha de los ajustes de la cuenta. */}
-      <SelectTrigger
-        variant="form"
-        aria-label="Grupo"
-        className="h-9 min-w-0"
-      >
+          estrecha de los ajustes de la cuenta. El alto es el del primitivo
+          (44 px en táctil, 36 px con ratón), como cualquier otro campo. */}
+      <SelectTrigger variant="form" aria-label="Grupo" className="min-w-0">
         <span className="truncate">
           <SelectValue />
         </span>

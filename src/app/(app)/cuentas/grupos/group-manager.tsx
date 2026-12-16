@@ -3,15 +3,18 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FolderOpen, Pencil, Plus, Trash2 } from "lucide-react";
+import { IconTile } from "@/components/icon-tile";
+import { FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
+import { ListCard } from "@/components/ui/list";
 import {
   createAccountGroup,
   deleteAccountGroup,
   renameAccountGroup,
 } from "@/app/actions/group-actions";
+import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
 
 export interface GroupItem {
@@ -26,8 +29,9 @@ const ROW = "flex min-h-11 items-center dense:min-h-9";
 
 // Acciones de fila: solo icono cuando la columna es estrecha (a 375 px los
 // dos rótulos no dejan sitio al nombre); el texto sigue en el DOM para
-// lectores de pantalla. En táctil el área de toque sube a 44 px.
-const ROW_ACTION = "min-h-11 min-w-11 dense:min-h-8 dense:min-w-0";
+// lectores de pantalla. El alto ya lo da el botón pequeño (44 px de toque en
+// táctil); aquí solo se le da ancho para que sea un cuadrado cómodo.
+const ROW_ACTION = "min-w-11 dense:min-w-0";
 const ROW_ACTION_LABEL = "sr-only @xl/main:not-sr-only";
 
 export function GroupManager({ groups }: { groups: GroupItem[] }) {
@@ -38,12 +42,17 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  // Las tres llamadas pasan por runAction: sin red, `saving` vuelve a false
+  // y se ve el error (antes el alta y todas las filas quedaban deshabilitadas
+  // hasta recargar). Son cambios en el sitio: tras guardar, la fila sale del
+  // modo edición y la lista se refresca.
   const add = async () => {
     setSaving(true);
     setError(null);
-    const result = await createAccountGroup({ name });
+    const result = await runAction(() => createAccountGroup({ name }));
     setSaving(false);
     if (result.success) {
       showToast("Grupo creado");
@@ -56,20 +65,24 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
 
   const rename = async (id: string) => {
     setSaving(true);
-    const result = await renameAccountGroup({ id, name: editName });
+    setEditError(null);
+    const result = await runAction(() =>
+      renameAccountGroup({ id, name: editName })
+    );
     setSaving(false);
     if (result.success) {
       showToast("Grupo renombrado");
       setEditingId(null);
       router.refresh();
     } else {
-      showToast(result.error);
+      // El error va junto al campo que lo provocó, como en el alta.
+      setEditError(result.error);
     }
   };
 
   const remove = async (id: string) => {
     setSaving(true);
-    const result = await deleteAccountGroup(id);
+    const result = await runAction(() => deleteAccountGroup(id));
     setSaving(false);
     setConfirmDeleteId(null);
     if (result.success) {
@@ -82,7 +95,7 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
 
   return (
     // UNA tarjeta: la primera fila es el alta y debajo va una fila por grupo.
-    <Card padding="none" className="divide-y divide-line-2">
+    <ListCard>
       <div className="flex flex-col gap-2.5 p-4">
         <form
           className="flex gap-2"
@@ -95,6 +108,7 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nuevo grupo (ej. Negocio)"
+            aria-label="Nombre del nuevo grupo"
             maxLength={40}
             required
           />
@@ -108,53 +122,56 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
           </Button>
         </form>
 
-        {error && (
-          <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-            {error}
-          </div>
-        )}
+        <FormError>{error}</FormError>
       </div>
 
       {groups.map((group) => (
         <div key={group.id} className="px-4 py-2.5">
           {editingId === group.id ? (
-            <form
-              className={`${ROW} gap-2`}
-              onSubmit={(e) => {
-                e.preventDefault();
-                void rename(group.id);
-              }}
-            >
-              <Input
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-                maxLength={40}
-                autoFocus
-                required
-              />
-              <Button
-                type="submit"
-                size="sm"
-                disabled={saving || !editName.trim()}
+            <div className="flex flex-col gap-2">
+              <form
+                className={`${ROW} gap-2`}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void rename(group.id);
+                }}
               >
-                Guardar
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={saving}
-                onClick={() => setEditingId(null)}
-              >
-                Cancelar
-              </Button>
-            </form>
+                <Input
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  aria-label={`Nuevo nombre de ${group.name}`}
+                  maxLength={40}
+                  autoFocus
+                  required
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={saving || !editName.trim()}
+                >
+                  Guardar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={saving}
+                  onClick={() => setEditingId(null)}
+                >
+                  Cancelar
+                </Button>
+              </form>
+              <FormError>{editError}</FormError>
+            </div>
           ) : confirmDeleteId === group.id ? (
             // basis-52: si el aviso no cabe junto a los botones, ocupa su
             // propia línea y la pareja de botones baja junta (antes se
             // truncaba y no se leía qué pasa con las cuentas).
             <div className={`${ROW} flex-wrap justify-end gap-2`}>
-              <span className="min-w-0 grow basis-52 text-xs break-words text-muted">
-                ¿Eliminar “{group.name}”? Sus cuentas pasan a “Sin grupo”.
+              <span className="min-w-0 grow basis-52 text-xs break-words text-ink-soft">
+                ¿Eliminar «{group.name}»?{" "}
+                {group.accountCount > 0
+                  ? "Sus cuentas no se borran: pasan a «Sin grupo»."
+                  : "No tiene cuentas."}
               </span>
               <div className="flex flex-none items-center gap-2">
                 <Button
@@ -177,21 +194,20 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
             </div>
           ) : (
             <div className={`${ROW} gap-3`}>
-              <span className="flex size-9 flex-none items-center justify-center rounded-xl bg-chip text-brand-ink">
-                <FolderOpen className="size-4" />
-              </span>
+              <IconTile icon={FolderOpen} />
               {/* Nombre e insignia comparten línea si caben; si no, la
                   insignia baja y el nombre se trunca. */}
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span className="max-w-full min-w-0 truncate text-sm font-medium text-heading">
                   {group.name}
                 </span>
-                {group.accountCount > 0 && (
-                  <Badge variant="neutral" className="flex-none">
-                    {group.accountCount}{" "}
-                    {group.accountCount === 1 ? "cuenta" : "cuentas"}
-                  </Badge>
-                )}
+                <Badge variant="neutral" className="flex-none">
+                  {group.accountCount === 0
+                    ? "Sin cuentas"
+                    : `${group.accountCount} ${
+                        group.accountCount === 1 ? "cuenta" : "cuentas"
+                      }`}
+                </Badge>
               </div>
               <div className="flex flex-none items-center gap-1">
                 <Button
@@ -199,7 +215,10 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
                   variant="ghost"
                   title="Renombrar"
                   className={ROW_ACTION}
+                  disabled={saving}
                   onClick={() => {
+                    setConfirmDeleteId(null);
+                    setEditError(null);
                     setEditingId(group.id);
                     setEditName(group.name);
                   }}
@@ -211,8 +230,12 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
                   size="sm"
                   variant="ghost"
                   title="Eliminar"
-                  className={`${ROW_ACTION} text-danger hover:text-danger`}
-                  onClick={() => setConfirmDeleteId(group.id)}
+                  className={`${ROW_ACTION} text-danger hover:bg-danger-bg hover:text-danger`}
+                  disabled={saving}
+                  onClick={() => {
+                    setEditingId(null);
+                    setConfirmDeleteId(group.id);
+                  }}
                 >
                   <Trash2 className="size-3.5" />
                   <span className={ROW_ACTION_LABEL}>Eliminar</span>
@@ -228,6 +251,6 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
           Sin grupos todavía. Crea el primero para organizar tus cuentas.
         </p>
       )}
-    </Card>
+    </ListCard>
   );
 }

@@ -4,9 +4,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { deleteContact } from "@/app/actions/contact-actions";
 import { deleteDebt } from "@/app/actions/debt-actions";
 import { deletePlan } from "@/app/actions/plan-actions";
 import { deleteTransaction } from "@/app/actions/transaction-actions";
+import { runAction } from "@/lib/run-action";
+import type { ActionResult } from "@/lib/schemas";
 import { useUI } from "@/lib/ui-store";
 
 const LABELS = {
@@ -31,18 +34,37 @@ const LABELS = {
     done: "Movimiento eliminado",
     redirect: "/movimientos",
   },
+  contact: {
+    button: "Eliminar contacto",
+    warning:
+      "¿Eliminar el contacto? Sus mensualidades se conservan y quedan «Sin contacto». No se puede deshacer.",
+    done: "Contacto eliminado",
+    redirect: "/contactos",
+  },
 } as const;
 
+type EntityKind = keyof typeof LABELS;
+
+const ACTIONS: Record<
+  EntityKind,
+  (id: string) => Promise<ActionResult<unknown>>
+> = {
+  debt: deleteDebt,
+  plan: deletePlan,
+  transaction: deleteTransaction,
+  contact: deleteContact,
+};
+
 /**
- * Eliminación con confirmación inline para deudas, planes y movimientos
- * (mismo patrón que AccountEditor). La advertencia deja claro el alcance
- * antes de confirmar.
+ * Eliminación con confirmación inline para deudas, planes, movimientos y
+ * contactos (mismo patrón que AccountEditor). La advertencia deja claro el
+ * alcance antes de confirmar.
  */
 export function DeleteEntityButton({
   kind,
   targetId,
 }: {
-  kind: "debt" | "plan" | "transaction";
+  kind: EntityKind;
   targetId: string;
 }) {
   const router = useRouter();
@@ -53,19 +75,16 @@ export function DeleteEntityButton({
 
   const remove = async () => {
     setSaving(true);
-    const result =
-      kind === "debt"
-        ? await deleteDebt(targetId)
-        : kind === "plan"
-          ? await deletePlan(targetId)
-          : await deleteTransaction(targetId);
-    setSaving(false);
-    setConfirming(false);
+    const result = await runAction(() => ACTIONS[kind](targetId));
     if (result.success) {
+      // `saving` sigue en true mientras navega: los botones quedan
+      // deshabilitados y un segundo toque no relanza el borrado.
       showToast(labels.done);
       router.push(labels.redirect);
       router.refresh();
     } else {
+      setSaving(false);
+      setConfirming(false);
       showToast(result.error);
     }
   };

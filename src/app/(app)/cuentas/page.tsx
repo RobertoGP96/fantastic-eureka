@@ -3,6 +3,8 @@ import { Archive, FolderOpen, Plus, Wallet } from "lucide-react";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
 import { SectionHeader } from "@/components/section-header";
+import { StatCard, StatGrid } from "@/components/stat-card";
+import { TotalsStatCard } from "@/components/totals-stat-card";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -14,8 +16,8 @@ import {
   type AccountWithBalance,
 } from "@/lib/balances";
 import { consolidatedTotalMinor, totalsByCurrency } from "@/lib/balances-core";
-import { fmtMinor } from "@/lib/format";
-import { AccountCard } from "./account-card";
+import { fmtMinor, fmtMinorParts } from "@/lib/format";
+import { AccountCard, AccountGrid } from "./account-card";
 
 export const dynamic = "force-dynamic";
 
@@ -25,12 +27,6 @@ interface Section {
   accounts: AccountWithBalance[];
   subtotalMinor: number | null;
 }
-
-// Rejilla de teselas, la misma en cada grupo: 1 columna en móvil, 2 y 3 según
-// el ancho REAL de la columna de contenido. grid-cols-1 explícito: la columna
-// implícita (auto) crecía hasta el nombre más largo y la página desbordaba.
-const TILE_GRID =
-  "grid grid-cols-1 gap-3 @2xl/main:grid-cols-2 @4xl/main:grid-cols-3";
 
 // Las acciones secundarias de la cabecera quedan en solo icono cuando la
 // columna es estrecha (en un móvil los tres botones con texto no caben junto
@@ -83,6 +79,33 @@ export default async function CuentasPage() {
     }
   }
 
+  // Cifras clave de la pantalla, sobre lo que ya está cargado (sin consultas
+  // nuevas): el saldo consolidado en la base —con el mismo criterio que
+  // Inicio: «—» si falta una tasa— y el total de cada moneda sin convertir.
+  const total = base ? consolidatedTotalMinor(accounts, base, rates) : null;
+  const totalParts = base && total ? fmtMinorParts(total.totalMinor, base) : null;
+  const onlyBase = base
+    ? accounts.every((a) => a.currency.id === base.id)
+    : false;
+  // La base primero; el resto, en el orden en que aparecen las cuentas.
+  const currencyTotals = totalsByCurrency(accounts)
+    .map((entry) => ({ amountMinor: entry.totalMinor, currency: entry.currency }))
+    .sort(
+      (a, b) =>
+        Number(b.currency.id === base?.id) - Number(a.currency.id === base?.id)
+    );
+  // Todo en la base: el desglose repetiría la misma cifra que el total.
+  const showByCurrency = !onlyBase && currencyTotals.length > 0;
+  // Un solo KPI: en móvil ocupa las dos columnas en vez de dejar media fila
+  // vacía (mismo recurso que /deudas y /mensualidades).
+  const loneStat =
+    total && showByCurrency ? undefined : "col-span-2 @2xl/main:col-span-1";
+
+  // Solo cuentan los grupos que se ven: uno vacío no pinta sección y antes
+  // el subtítulo decía «3 grupos» sobre dos.
+  const shownGroups = visible.filter(
+    (section) => section.key !== "none" && section.key !== "all"
+  ).length;
   const accountsLabel = plural(accounts.length, "cuenta", "cuentas");
 
   return (
@@ -90,13 +113,13 @@ export default async function CuentasPage() {
       <ScreenHeader
         title="Cuentas"
         subtitle={
-          groups.length > 0 ? (
+          shownGroups > 0 ? (
             // Cada dato es indivisible: si no caben los dos, el salto de
             // línea cae entre ellos y no en medio de «3 grupos».
             <>
               <span className="whitespace-nowrap">{accountsLabel}</span> ·{" "}
               <span className="whitespace-nowrap">
-                {plural(groups.length, "grupo", "grupos")}
+                {plural(shownGroups, "grupo", "grupos")}
               </span>
             </>
           ) : (
@@ -129,15 +152,9 @@ export default async function CuentasPage() {
               href="/cuentas/nueva"
               className={buttonVariants({ size: "sm" })}
             >
-              {/* Con el botón de archivadas delante, en móvil el «+» se
-                  oculta para que el subtítulo quepa en una línea. */}
-              <Plus
-                className={
-                  archivedCount > 0
-                    ? "hidden size-3.5 @xl/main:block"
-                    : "size-3.5"
-                }
-              />
+              {/* En móvil el «+» se oculta: sin él, título y acciones caben
+                  en una sola línea. */}
+              <Plus className="hidden size-3.5 @xl/main:block" />
               Nueva cuenta
             </Link>
           </>
@@ -154,70 +171,120 @@ export default async function CuentasPage() {
             ctaHref="/cuentas/nueva"
           />
         ) : (
-          visible.map((section) => {
-            const tiles = section.accounts.map((account) => (
-              <AccountCard key={account.id} account={account} />
-            ));
-
-            // Sin grupos no hay cabecera que pintar: la rejilla va sola.
-            if (!section.name) {
-              return (
-                <div key={section.key} className={TILE_GRID}>
-                  {tiles}
-                </div>
-              );
-            }
-
-            // Totales por cada divisa usada en el grupo (sin conversión):
-            // visibles aunque falten tasas para el consolidado en base. Si el
-            // grupo entero está en la base, el consolidado ya es exacto y las
-            // insignias serían redundantes.
-            const currencyTotals = totalsByCurrency(section.accounts);
-            const onlyBase =
-              currencyTotals.length === 1 &&
-              currencyTotals[0].currency.id === base?.id;
-
-            return (
-              <section key={section.key}>
-                <SectionHeader
-                  title={section.name}
-                  description={
-                    !onlyBase && currencyTotals.length > 0 ? (
-                      <span className="flex flex-wrap gap-1.5 pt-1">
-                        {currencyTotals.map((total) => (
-                          <Badge
-                            key={total.currency.id}
-                            variant={total.totalMinor < 0 ? "danger" : "neutral"}
-                            className="money"
-                          >
-                            {fmtMinor(total.totalMinor, total.currency)}
-                          </Badge>
-                        ))}
-                      </span>
-                    ) : undefined
+          <>
+            <StatGrid cols={2}>
+              {base && total && totalParts && (
+                <StatCard
+                  label="Saldo total"
+                  className={loneStat}
+                  value={
+                    total.complete
+                      ? `${onlyBase ? "" : "≈ "}${totalParts.amount}`
+                      : "—"
                   }
-                  action={
-                    base && section.subtotalMinor !== null ? (
-                      // self-start + leading-6: el subtotal se alinea con el
-                      // nombre del grupo aunque debajo haya insignias.
-                      <span
-                        className={`money flex-none self-start text-sm leading-6 font-semibold ${
-                          section.subtotalMinor < 0
-                            ? "text-danger"
-                            : "text-heading"
-                        }`}
-                        title={`Consolidado en ${base.code}`}
-                      >
-                        {onlyBase ? "" : "≈ "}
-                        {fmtMinor(section.subtotalMinor, base)}
-                      </span>
+                  unit={total.complete ? totalParts.code : undefined}
+                  tone={
+                    total.complete && total.totalMinor < 0
+                      ? "danger"
+                      : "default"
+                  }
+                  // Completo no lleva pie: el «≈» ya dice que es una
+                  // conversión y el desglose real va en la tarjeta de al lado.
+                  hint={
+                    !total.complete ? (
+                      <>
+                        Falta la tasa de {total.missing.join(", ")} ·{" "}
+                        <Link
+                          href="/tasas"
+                          className="font-semibold text-brand-ink hover:text-brand-mid"
+                        >
+                          registrar
+                        </Link>
+                      </>
                     ) : undefined
                   }
                 />
-                <div className={TILE_GRID}>{tiles}</div>
-              </section>
-            );
-          })
+              )}
+              {showByCurrency && (
+                <TotalsStatCard
+                  // Sin moneda base no hay consolidado: esta es la única cifra.
+                  label={
+                    !base && currencyTotals.length === 1
+                      ? "Saldo total"
+                      : "Por moneda"
+                  }
+                  totals={currencyTotals}
+                  className={loneStat}
+                />
+              )}
+            </StatGrid>
+
+            {visible.map((section) => {
+              const tiles = section.accounts.map((account) => (
+                <AccountCard key={account.id} account={account} />
+              ));
+
+              // Sin grupos no hay cabecera que pintar: la rejilla va sola.
+              if (!section.name) {
+                return <AccountGrid key={section.key}>{tiles}</AccountGrid>;
+              }
+
+              // Totales por cada divisa usada en el grupo (sin conversión):
+              // visibles aunque falten tasas para el consolidado en base. Si
+              // el grupo entero está en la base, el consolidado ya es exacto
+              // y las insignias serían redundantes.
+              const groupTotals = totalsByCurrency(section.accounts);
+              const groupOnlyBase =
+                groupTotals.length === 1 &&
+                groupTotals[0].currency.id === base?.id;
+
+              return (
+                <section key={section.key}>
+                  <SectionHeader
+                    title={section.name}
+                    description={
+                      !groupOnlyBase && groupTotals.length > 0 ? (
+                        <span className="flex flex-wrap gap-1.5 pt-1">
+                          {groupTotals.map((groupTotal) => (
+                            <Badge
+                              key={groupTotal.currency.id}
+                              variant={
+                                groupTotal.totalMinor < 0 ? "danger" : "neutral"
+                              }
+                              className="money"
+                            >
+                              {fmtMinor(
+                                groupTotal.totalMinor,
+                                groupTotal.currency
+                              )}
+                            </Badge>
+                          ))}
+                        </span>
+                      ) : undefined
+                    }
+                    action={
+                      base && section.subtotalMinor !== null ? (
+                        // self-start + leading-6: el subtotal se alinea con
+                        // el nombre del grupo aunque debajo haya insignias.
+                        <span
+                          className={`money flex-none self-start text-sm leading-6 font-semibold ${
+                            section.subtotalMinor < 0
+                              ? "text-danger"
+                              : "text-heading"
+                          }`}
+                          title={`Consolidado en ${base.code}`}
+                        >
+                          {groupOnlyBase ? "" : "≈ "}
+                          {fmtMinor(section.subtotalMinor, base)}
+                        </span>
+                      ) : undefined
+                    }
+                  />
+                  <AccountGrid>{tiles}</AccountGrid>
+                </section>
+              );
+            })}
+          </>
         )}
       </PageBody>
     </Page>

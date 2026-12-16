@@ -1,26 +1,35 @@
 import Link from "next/link";
-import { CalendarClock, HandCoins, Plus } from "lucide-react";
+import { HandCoins, Plus } from "lucide-react";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
 import { SectionHeader } from "@/components/section-header";
 import { StatGrid } from "@/components/stat-card";
 import { EmptyState } from "@/components/empty-state";
-import { ProgressBar } from "@/components/progress-bar";
+import { CommitmentsNav } from "@/components/commitments-nav";
+import {
+  DebtHistoryRow,
+  DebtRow,
+  type DebtRowData,
+} from "@/components/debt-row";
+import {
+  TotalsStatCard,
+  type CurrencyTotal,
+} from "@/components/totals-stat-card";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { ListCard } from "@/components/ui/list";
 import { SegmentedLinks } from "@/components/ui/segmented";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
-import { fmtMinor } from "@/lib/format";
-import { daysUntil, dueLabel } from "@/lib/dates";
-import { dueTone, nextPending } from "@/lib/plans-core";
+import { daysUntil } from "@/lib/dates";
 import {
-  DEBT_STATUS_LABELS,
-  type DebtStatus,
-  type DebtDirection,
-} from "@/lib/domain";
-import { TotalsStatCard, type CurrencyTotal } from "./totals-stat-card";
+  compareDebtsByUrgency,
+  debtProgress,
+  pendingByCurrency,
+  sumAmounts,
+} from "@/lib/debts-core";
+import { nextPending } from "@/lib/plans-core";
+import type { DebtDirection } from "@/lib/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -30,11 +39,24 @@ const FILTERS = [
   { value: "pagar", label: "Por pagar", href: "/deudas?dir=pagar" },
 ] as const;
 
-/** Iniciales del contacto para el avatar de la fila. */
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).slice(0, 2);
-  return parts.map((part) => part[0]?.toUpperCase() ?? "").join("") || "?";
-}
+// Vacíos que dependen del filtro: con «Por pagar» elegido y solo deudas por
+// cobrar, la página decía «Sin deudas registradas» aunque las hubiera.
+const NO_MATCH: Record<DebtDirection, { title: string; description: string }> =
+  {
+    RECEIVABLE: {
+      title: "Sin deudas por cobrar",
+      description: "Todas las que tienes registradas son por pagar.",
+    },
+    PAYABLE: {
+      title: "Sin deudas por pagar",
+      description: "Todas las que tienes registradas son por cobrar.",
+    },
+  };
+const NONE_OPEN: Record<DebtDirection | "ALL", string> = {
+  ALL: "Todas tus deudas están saldadas o canceladas.",
+  RECEIVABLE: "Ninguna deuda por cobrar sigue abierta.",
+  PAYABLE: "Ninguna deuda por pagar sigue abierta.",
+};
 
 export default async function DeudasPage({
   searchParams,
@@ -48,8 +70,10 @@ export default async function DeudasPage({
     dir === "pagar" ? "PAYABLE" : dir === "cobrar" ? "RECEIVABLE" : null;
 
   // Sin filtro de estado: las saldadas/canceladas se quedan en el historial.
+  // Tampoco de dirección: se filtra aquí abajo, en memoria, para poder
+  // distinguir «no hay deudas» de «ninguna coincide con el filtro».
   const debts = await prisma.debt.findMany({
-    where: { userId: user.id, ...(direction ? { direction } : {}) },
+    where: { userId: user.id },
     include: {
       contact: { select: { name: true } },
       currency: true,
@@ -69,36 +93,48 @@ export default async function DeudasPage({
     orderBy: { createdAt: "desc" },
   });
 
-  const rows = debts.map((debt) => {
-    const paid = debt.payments.reduce((acc, p) => acc + p.amountMinor, 0);
+  const visible = direction
+    ? debts.filter((debt) => debt.direction === direction)
+    : debts;
+
+  // currencyId acompaña a la fila solo para agrupar los totales por moneda.
+  const rows = visible.map((debt): DebtRowData & { currencyId: string } => {
     const next = nextPending(debt.plans.flatMap((plan) => plan.installments));
     return {
-      debt,
-      paid,
-      remaining: debt.totalMinor - paid,
-      pct: Math.min(100, Math.round((paid / Math.max(1, debt.totalMinor)) * 100)),
-      next,
+      id: debt.id,
+      contactName: debt.contact.name,
+      description: debt.description,
+      direction: debt.direction,
+      status: debt.status,
+      currency: debt.currency,
+      currencyId: debt.currencyId,
+      totalMinor: debt.totalMinor,
+      ...debtProgress(debt.totalMinor, sumAmounts(debt.payments)),
+      nextDueAt: next?.dueAt ?? null,
     };
   });
 
-  const open = rows.filter((row) => row.debt.status === "OPEN");
-  const closed = rows.filter((row) => row.debt.status !== "OPEN");
+  // Abiertas por urgencia: la de cuota vencida o más próxima arriba, y no
+  // enterrada bajo las creadas después. Las cerradas, de la más reciente
+  // a la más antigua (el orden de la consulta).
+  const open = rows
+    .filter((row) => row.status === "OPEN")
+    .sort(compareDebtsByUrgency);
+  const closed = rows.filter((row) => row.status !== "OPEN");
+  const overdueCount = open.filter(
+    (row) => row.nextDueAt !== null && daysUntil(row.nextDueAt) < 0
+  ).length;
 
-  // Pendiente por moneda de una dirección, de mayor a menor.
-  const totalsFor = (wanted: DebtDirection): CurrencyTotal[] => {
-    const totals = new Map<string, CurrencyTotal>();
-    for (const row of open) {
-      if (row.debt.direction !== wanted) continue;
-      const entry = totals.get(row.debt.currencyId);
-      if (entry) entry.amountMinor += row.remaining;
-      else
-        totals.set(row.debt.currencyId, {
-          amountMinor: row.remaining,
-          currency: row.debt.currency,
-        });
-    }
-    return [...totals.values()].sort((a, b) => b.amountMinor - a.amountMinor);
-  };
+  // Pendiente por moneda de una dirección, de mayor a menor. Las monedas no
+  // se suman entre sí: cada una es una línea del KPI.
+  const currencyById = new Map(
+    debts.map((debt) => [debt.currencyId, debt.currency])
+  );
+  const totalsFor = (wanted: DebtDirection): CurrencyTotal[] =>
+    pendingByCurrency(open, wanted).flatMap((total) => {
+      const currency = currencyById.get(total.currencyId);
+      return currency ? [{ amountMinor: total.amountMinor, currency }] : [];
+    });
   const receivableTotals = totalsFor("RECEIVABLE");
   const payableTotals = totalsFor("PAYABLE");
   // Con una sola dirección (lo normal al filtrar) solo hay un KPI: en móvil
@@ -114,25 +150,20 @@ export default async function DeudasPage({
         title="Deudas"
         subtitle={`${open.length} abierta${open.length === 1 ? "" : "s"}`}
         actions={
-          <>
-            <Link
-              href="/mensualidades"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-            >
-              Mensualidades
-            </Link>
-            <Link
-              href="/deudas/nueva"
-              className={buttonVariants({ size: "sm" })}
-            >
-              <Plus className="size-3.5" />
-              Nueva deuda
-            </Link>
-          </>
+          <Link href="/deudas/nueva" className={buttonVariants({ size: "sm" })}>
+            <Plus className="size-3.5" />
+            Nueva deuda
+          </Link>
         }
-      />
+      >
+        {overdueCount > 0 && (
+          <Badge variant="danger">{overdueCount} con cuota vencida</Badge>
+        )}
+      </ScreenHeader>
 
       <PageBody>
+        <CommitmentsNav current="deudas" />
+
         {(receivableTotals.length > 0 || payableTotals.length > 0) && (
           <StatGrid cols={2}>
             <TotalsStatCard
@@ -161,7 +192,7 @@ export default async function DeudasPage({
           className="self-start"
         />
 
-        {open.length === 0 && closed.length === 0 ? (
+        {debts.length === 0 ? (
           <EmptyState
             icon={HandCoins}
             title="Sin deudas registradas"
@@ -169,126 +200,39 @@ export default async function DeudasPage({
             ctaLabel="Nueva deuda"
             ctaHref="/deudas/nueva"
           />
+        ) : direction && rows.length === 0 ? (
+          <EmptyState
+            icon={HandCoins}
+            title={NO_MATCH[direction].title}
+            description={NO_MATCH[direction].description}
+            ctaLabel="Ver todas"
+            ctaHref="/deudas"
+          />
+        ) : open.length === 0 ? (
+          // Solo quedan cerradas: sin esta línea la página saltaba del filtro
+          // al «Historial» sin decir que no hay nada pendiente.
+          <EmptyState
+            compact
+            icon={HandCoins}
+            title="Sin deudas abiertas"
+            description={NONE_OPEN[direction ?? "ALL"]}
+          />
         ) : (
-          open.length > 0 && (
-            <Card padding="none" className="divide-y divide-line-2 overflow-hidden">
-              {open.map(({ debt, paid, remaining, pct, next }) => {
-                const days = next ? daysUntil(next.dueAt) : null;
-                const receivable = debt.direction === "RECEIVABLE";
-                return (
-                  // Cada deuda es UN solo enlace con todo su texto dentro (los
-                  // tests E2E la localizan por el nombre del contacto). Rejilla:
-                  // en móvil, quién + pendiente arriba y el avance debajo; en
-                  // escritorio, tres columnas en una fila. La del pendiente
-                  // tiene un mínimo holgado (9rem): cada fila es su propia
-                  // rejilla y así las columnas coinciden de una fila a otra.
-                  <Link
-                    key={debt.id}
-                    href={`/deudas/${debt.id}`}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2.5 px-4 py-3 transition-colors hover:bg-subtle/60 @4xl/main:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(9rem,auto)] @4xl/main:items-center @4xl/main:gap-x-5"
-                  >
-                    <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-3">
-                      {/* aria-hidden: las iniciales repiten el nombre. */}
-                      <span
-                        aria-hidden="true"
-                        className={`flex size-9 flex-none items-center justify-center rounded-full text-xs font-semibold ${
-                          receivable
-                            ? "bg-ok-bg text-ok"
-                            : "bg-warn-bg text-warn"
-                        }`}
-                      >
-                        {initials(debt.contact.name)}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-medium text-heading">
-                          {debt.contact.name}
-                        </div>
-                        <div className="truncate text-xs text-muted">
-                          {debt.description}
-                        </div>
-                      </div>
-                    </div>
-
-                    {(paid > 0 || next) && (
-                      <div className="col-span-2 row-start-2 flex min-w-0 flex-col items-start gap-2 pl-12 @4xl/main:col-span-1 @4xl/main:col-start-2 @4xl/main:row-start-1 @4xl/main:pl-0">
-                        {paid > 0 && (
-                          <div className="w-full">
-                            {/* La frase entera en UN elemento: los tests la
-                                buscan tal cual. */}
-                            <div className="text-xs text-muted">
-                              {`Abonado ${fmtMinor(paid, debt.currency)} de ${fmtMinor(debt.totalMinor, debt.currency)} (${pct}%)`}
-                            </div>
-                            <ProgressBar percent={pct} className="mt-1.5" />
-                          </div>
-                        )}
-                        {next && days !== null && (
-                          // whitespace-normal: es la etiqueta más larga de la
-                          // fila («… · Vencida hace 12 días») y en móviles de
-                          // 320 px no cabe en una línea.
-                          <Badge
-                            variant={dueTone(days)}
-                            className="whitespace-normal"
-                          >
-                            <CalendarClock className="size-3 flex-none" />
-                            Próxima cuota · {dueLabel(next.dueAt)}
-                          </Badge>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="col-start-2 row-start-1 text-right @4xl/main:col-start-3">
-                      <div className="money text-[15px] font-semibold whitespace-nowrap text-heading">
-                        {fmtMinor(remaining, debt.currency)}
-                      </div>
-                      {/* En minúsculas en el DOM: los tests lo comprueban así. */}
-                      <div className="text-xs text-muted">
-                        {receivable ? "por cobrar" : "por pagar"}
-                      </div>
-                    </div>
-                  </Link>
-                );
-              })}
-            </Card>
-          )
+          <ListCard>
+            {open.map((row) => (
+              <DebtRow key={row.id} row={row} />
+            ))}
+          </ListCard>
         )}
 
         {closed.length > 0 && (
           <section>
             <SectionHeader title="Historial" />
-            <Card padding="none" className="divide-y divide-line-2 overflow-hidden">
-              {closed.map(({ debt }) => (
-                <Link
-                  key={debt.id}
-                  href={`/deudas/${debt.id}`}
-                  className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-subtle/60"
-                >
-                  {/* Avatar neutro: cerrada ya no hay nada por cobrar ni pagar. */}
-                  <span
-                    aria-hidden="true"
-                    className="flex size-9 flex-none items-center justify-center rounded-full bg-subtle text-xs font-semibold text-ink-soft"
-                  >
-                    {initials(debt.contact.name)}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-heading">
-                      {debt.contact.name}
-                    </div>
-                    <div className="truncate text-xs text-muted">
-                      {debt.description}
-                    </div>
-                  </div>
-                  <div className="flex flex-none flex-col items-end gap-1">
-                    <span className="money text-[15px] font-semibold whitespace-nowrap text-heading">
-                      {fmtMinor(debt.totalMinor, debt.currency)}
-                    </span>
-                    <Badge variant={debt.status === "PAID" ? "ok" : "neutral"}>
-                      {DEBT_STATUS_LABELS[debt.status as DebtStatus] ??
-                        debt.status}
-                    </Badge>
-                  </div>
-                </Link>
+            <ListCard>
+              {closed.map((row) => (
+                <DebtHistoryRow key={row.id} row={row} />
               ))}
-            </Card>
+            </ListCard>
           </section>
         )}
       </PageBody>

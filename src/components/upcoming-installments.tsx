@@ -1,12 +1,11 @@
-import Link from "next/link";
-import { HandCoins } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
+import { DueBadge } from "@/components/due-badge";
+import { IconTile, planIcon, planTone } from "@/components/icon-tile";
+import { ListCard, ListRow } from "@/components/ui/list";
 import { SectionHeader } from "@/components/section-header";
 import type { UpcomingInstallment } from "@/lib/debts";
-import { daysUntil, dueLabel } from "@/lib/dates";
+import { daysUntil } from "@/lib/dates";
 import { fmtMinor } from "@/lib/format";
-import { dueTone } from "@/lib/plans-core";
+import { installmentHref, planContactName } from "@/lib/plans-core";
 import { PLAN_KIND_LABELS, type PlanKind } from "@/lib/domain";
 
 // Sección «Próximos vencimientos» de Inicio. Recibe las filas ya cargadas
@@ -29,30 +28,19 @@ export function UpcomingInstallments({
         title="Próximos vencimientos"
         action={{ href: "/mensualidades", label: "Ver mensualidades" }}
       />
-      <Card padding="none" className="divide-y divide-line-2 overflow-hidden">
+      <ListCard>
         {rows.map((row) => {
-          const days = daysUntil(row.dueAt);
-          const tone = dueTone(days);
-          const contactName =
-            row.plan.contact?.name ?? row.plan.debt?.contact.name;
-          const overdue = days < 0;
+          const contactName = planContactName(row.plan);
           return (
-            <Link
-              key={row.id}
-              href={
-                row.plan.debtId
-                  ? `/deudas/${row.plan.debtId}`
-                  : `/mensualidades/${row.plan.id}`
-              }
-              className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-subtle/60"
-            >
-              <span
-                className={`flex size-9 flex-none items-center justify-center rounded-xl ${
-                  overdue ? "bg-danger-bg text-danger" : "bg-chip text-brand-ink"
-                }`}
-              >
-                <HandCoins className="size-4" />
-              </span>
+            // La cuota de un plan de deuda abre la DEUDA (ahí se cobra); los
+            // tests esperan esa URL exacta, sin parámetros.
+            <ListRow key={row.id} href={installmentHref(row.plan)}>
+              <IconTile
+                icon={planIcon(row.plan.kind)}
+                tone={planTone(row.plan.kind, {
+                  overdue: daysUntil(row.dueAt) < 0,
+                })}
+              />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium text-heading">
                   {row.plan.description}
@@ -63,15 +51,15 @@ export function UpcomingInstallments({
                 </div>
               </div>
               <div className="flex flex-none flex-col items-end gap-1">
-                <span className="money text-sm font-semibold text-heading">
+                <span className="money text-[15px] font-semibold whitespace-nowrap text-heading">
                   {fmtMinor(row.amountMinor, row.plan.currency)}
                 </span>
-                <Badge variant={tone}>{dueLabel(row.dueAt)}</Badge>
+                <DueBadge dueAt={row.dueAt} icon={false} />
               </div>
-            </Link>
+            </ListRow>
           );
         })}
-      </Card>
+      </ListCard>
     </section>
   );
 }

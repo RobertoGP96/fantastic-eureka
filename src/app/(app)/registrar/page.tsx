@@ -1,5 +1,7 @@
+import { Wallet } from "lucide-react";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
+import { EmptyState } from "@/components/empty-state";
 import { requireSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { latestPairRatesLite } from "@/lib/rates";
@@ -64,38 +66,57 @@ export default async function RegistrarPage({
     if (denominations.length > 0) cashBoxStock[account.id] = denominations;
   });
 
-  const initialMode: Mode = VALID_MODES.includes(tipo as Mode)
+  const requestedMode: Mode = VALID_MODES.includes(tipo as Mode)
     ? (tipo as Mode)
     : "gasto";
+  // Con una sola cuenta no se puede transferir (el formulario deshabilita
+  // esa opción): «Transferir» desde Inicio abre entonces en gasto.
+  const initialMode: Mode =
+    requestedMode === "transferencia" && accounts.length < 2
+      ? "gasto"
+      : requestedMode;
+
+  // ?cuenta= solo cuenta si es una cuenta activa del usuario.
+  const initialAccountId = accounts.some((account) => account.id === cuenta)
+    ? cuenta
+    : undefined;
 
   return (
     <Page width="form">
       <ScreenHeader
         title="Registrar"
         subtitle="Gasto, ingreso o transferencia"
-        backHref="/"
+        // Si se llegó desde una cuenta, la flecha vuelve a ella.
+        backHref={initialAccountId ? `/cuentas/${initialAccountId}` : "/"}
       />
       <PageBody>
-        {/* Sin <Card> aquí: RegisterForm pinta la suya (o, si no hay
-            cuentas, el aviso con borde discontinuo). */}
-        <RegisterForm
-          accounts={accounts.map((account) => ({
-            id: account.id,
-            name: account.name,
-            currency: account.currency,
-          }))}
-          categories={categories}
-          currencies={currencies}
-          pairRates={pairRates}
-          baseCurrencyId={base?.id ?? null}
-          cashBoxStock={cashBoxStock}
-          initialMode={initialMode}
-          initialAccountId={
-            accounts.some((account) => account.id === cuenta)
-              ? cuenta
-              : undefined
-          }
-        />
+        {accounts.length === 0 ? (
+          // El «+» de la barra inferior es el control más visible en móvil:
+          // sin cuentas, esto no puede ser un callejón sin salida.
+          <EmptyState
+            icon={Wallet}
+            title="Primero crea una cuenta"
+            description="Los movimientos se registran en una cuenta o caja. Crea la primera y vuelve aquí."
+            ctaLabel="Crear cuenta"
+            ctaHref="/cuentas/nueva"
+          />
+        ) : (
+          // Sin <Card> aquí: RegisterForm pinta la suya.
+          <RegisterForm
+            accounts={accounts.map((account) => ({
+              id: account.id,
+              name: account.name,
+              currency: account.currency,
+            }))}
+            categories={categories}
+            currencies={currencies}
+            pairRates={pairRates}
+            baseCurrencyId={base?.id ?? null}
+            cashBoxStock={cashBoxStock}
+            initialMode={initialMode}
+            initialAccountId={initialAccountId}
+          />
+        )}
       </PageBody>
     </Page>
   );

@@ -2,6 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  ContactField,
+  NEW_CONTACT,
+  contactPayload,
+  isContactReady,
+  type ContactOption,
+} from "@/components/contact-field";
+import { FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
@@ -23,11 +31,6 @@ import {
   FREQUENCY_LABELS,
 } from "@/lib/domain";
 
-interface ContactOption {
-  id: string;
-  name: string;
-}
-
 interface CurrencyOption {
   id: string;
   code: string;
@@ -39,7 +42,6 @@ interface AccountOption {
   currencyId: string;
 }
 
-const NEW_CONTACT = "__new__";
 const NO_ACCOUNT = "__none__";
 
 const DIRECTION_OPTIONS = DEBT_DIRECTIONS.map((dir) => ({
@@ -53,15 +55,21 @@ export function DebtForm({
   contacts,
   currencies,
   accounts,
+  defaultContactId = null,
 }: {
   contacts: ContactOption[];
   currencies: CurrencyOption[];
   accounts: AccountOption[];
+  /** Contacto preseleccionado (se llega desde su detalle con ?contacto=). */
+  defaultContactId?: string | null;
 }) {
   const router = useRouter();
   const { showToast } = useUI();
   const [direction, setDirection] = useState<string>("RECEIVABLE");
-  const [contactId, setContactId] = useState(NEW_CONTACT);
+  // Sin preselección abre en «+ Nuevo contacto», con su campo de nombre a la
+  // vista: lo habitual es anotar la deuda de alguien nuevo (y los tests E2E
+  // rellenan ese campo sin tocar el selector).
+  const [contactId, setContactId] = useState(defaultContactId ?? NEW_CONTACT);
   const [contactName, setContactName] = useState("");
   const [description, setDescription] = useState("");
   const [total, setTotal] = useState("");
@@ -90,20 +98,19 @@ export function DebtForm({
     setError(null);
     const result = await runAction(() =>
       createDebt({
-      direction,
-      contactId: contactId === NEW_CONTACT ? undefined : contactId,
-      contactName: contactId === NEW_CONTACT ? contactName : undefined,
-      description,
-      total,
-      currencyId,
-      accountId: accountId === NO_ACCOUNT ? undefined : accountId,
-      ...(withPlan
-        ? {
-            frequency,
-            installmentAmount,
-            firstDueAt: new Date(`${firstDueAt}T12:00:00`),
-          }
-        : {}),
+        direction,
+        ...contactPayload(contactId, contactName),
+        description,
+        total,
+        currencyId,
+        accountId: accountId === NO_ACCOUNT ? undefined : accountId,
+        ...(withPlan
+          ? {
+              frequency,
+              installmentAmount,
+              firstDueAt: new Date(`${firstDueAt}T12:00:00`),
+            }
+          : {}),
       })
     );
     if (result.success) {
@@ -132,38 +139,13 @@ export function DebtForm({
         onValueChange={setDirection}
       />
 
-      {/* El nombre del contacto nuevo va pegado a su selector. Ese campo no
-          lleva <label>: el test E2E lo localiza por su placeholder. */}
-      <div className="flex flex-col gap-2">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium text-ink-soft">
-            Contacto
-          </span>
-          <Select value={contactId} onValueChange={setContactId}>
-            <SelectTrigger variant="form" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NEW_CONTACT}>+ Nuevo contacto</SelectItem>
-              {contacts.map((contact) => (
-                <SelectItem key={contact.id} value={contact.id}>
-                  {contact.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-
-        {contactId === NEW_CONTACT && (
-          <Input
-            value={contactName}
-            onChange={(e) => setContactName(e.target.value)}
-            placeholder="Nombre del contacto"
-            maxLength={60}
-            required
-          />
-        )}
-      </div>
+      <ContactField
+        contacts={contacts}
+        value={contactId}
+        onValueChange={setContactId}
+        newName={contactName}
+        onNewNameChange={setContactName}
+      />
 
       <label className="flex flex-col gap-1.5">
         <span className="text-sm font-medium text-ink-soft">
@@ -217,7 +199,9 @@ export function DebtForm({
           </span>
           <Select value={accountId} onValueChange={setAccountId}>
             <SelectTrigger variant="form" className="w-full">
-              <SelectValue />
+              <span className="min-w-0 truncate">
+                <SelectValue />
+              </span>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={NO_ACCOUNT}>Sin cuenta</SelectItem>
@@ -298,11 +282,7 @@ export function DebtForm({
         </div>
       )}
 
-      {error && (
-        <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-          {error}
-        </div>
-      )}
+      <FormError>{error}</FormError>
 
       <Button
         type="submit"
@@ -313,7 +293,7 @@ export function DebtForm({
           !description.trim() ||
           !total.trim() ||
           !currencyId ||
-          (contactId === NEW_CONTACT && !contactName.trim()) ||
+          !isContactReady(contactId, contactName) ||
           (withPlan && !installmentAmount.trim())
         }
       >

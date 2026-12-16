@@ -17,6 +17,7 @@ import {
   type ActionResult,
 } from "@/lib/schemas";
 import { recordTombstone } from "@/lib/sync/tombstones";
+import { contactIdForName } from "./contact-service";
 import {
   clientIdOrUndefined,
   inTx,
@@ -29,6 +30,7 @@ import {
  * Ids de cliente de createDebt (solo push móvil):
  *  · `id`            → la Debt.
  *  · `contactId`     → el Contact NUEVO (solo si se crea por `contactName`).
+ *                      Con él nunca se reutiliza un contacto del mismo nombre.
  *  · `planId`        → el PaymentPlan (solo si viene plan de cuotas).
  *  · `installmentId` → la primera Installment de ese plan.
  */
@@ -117,17 +119,16 @@ export async function createDebt(
     }
 
     const debt = await inTx(db, async (tx) => {
+      // Por nombre: en la web reutiliza el contacto que ya se llama así en
+      // vez de duplicarlo; con id de cliente (móvil) lo crea siempre.
       const contactId =
         data.contactId ??
-        (
-          await tx.contact.create({
-            data: {
-              id: clientIdOrUndefined(options.contactId),
-              name: data.contactName!,
-              userId,
-            },
-          })
-        ).id;
+        (await contactIdForName(
+          tx,
+          userId,
+          data.contactName!,
+          options.contactId
+        ));
       const created = await tx.debt.create({
         data: {
           id: clientIdOrUndefined(options.id),

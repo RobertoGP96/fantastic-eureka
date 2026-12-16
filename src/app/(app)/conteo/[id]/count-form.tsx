@@ -2,12 +2,15 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
+import { ListCard } from "@/components/ui/list";
 import { createCashCount } from "@/app/actions/cash-count-actions";
 import {
+  COUNT_LAYOUT,
+  CountSummary,
   DenominationCounter,
   type CounterDenomination,
 } from "@/components/denomination-counter";
@@ -50,13 +53,13 @@ export function CountForm({
     setError(null);
     const result = await runAction(() =>
       createCashCount({
-      accountId: account.id,
-      note: note.trim() || undefined,
-      createAdjustment,
-      lines: denominations.map((d) => ({
-        denominationId: d.id,
-        quantity: quantities[d.id] ?? 0,
-      })),
+        accountId: account.id,
+        note: note.trim() || undefined,
+        createAdjustment,
+        lines: denominations.map((d) => ({
+          denominationId: d.id,
+          quantity: quantities[d.id] ?? 0,
+        })),
       })
     );
     if (result.success) {
@@ -70,87 +73,81 @@ export function CountForm({
     }
   };
 
-  // El propio <form> es la rejilla: denominaciones a la izquierda y, en
-  // escritorio, el resumen fijo a la derecha mientras se recorre la lista.
+  // El propio <form> es el esqueleto de conteo (COUNT_LAYOUT, el mismo de la
+  // calculadora): total siempre a la vista, y nota y «Guardar arqueo» después
+  // de las denominaciones.
   return (
     <form
-      className="grid gap-5 @4xl/main:grid-cols-12"
+      className={COUNT_LAYOUT.root}
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
-      <Card
-        padding="none"
-        className="min-w-0 self-start overflow-hidden @4xl/main:col-span-8"
-      >
+      <ListCard className={COUNT_LAYOUT.list}>
         <DenominationCounter
           denominations={denominations}
           quantities={quantities}
           onQtyChange={setQty}
           currency={currency}
         />
-      </Card>
+      </ListCard>
 
-      <div className="flex min-w-0 flex-col gap-4 self-start @4xl/main:sticky @4xl/main:top-4 @4xl/main:col-span-4">
-        {/* OJO, fijado por el test de arqueo: el total contado es UN solo
-            nodo de texto («1 750 CUP») y es el único elemento de la pantalla
-            con ese texto exacto. Por eso no se usa StatCard (parte cifra y
-            unidad) y el teórico vive dentro de la frase «Teórico: …». */}
-        <Card>
-          <div className="text-xs font-medium text-muted">Total contado</div>
-          <div className="money mt-1.5 text-[22px] font-semibold tracking-tight break-words text-heading">
-            {fmtMinor(totalMinor, currency)}
-          </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line-2 pt-3">
-            <span className="money text-sm text-muted">
-              {`Teórico: ${fmtMinor(expectedMinor, currency)}`}
-            </span>
-            {differenceMinor === 0 ? (
-              <Badge variant="ok">Cuadra</Badge>
-            ) : (
-              <Badge
-                variant={differenceMinor > 0 ? "warn" : "danger"}
-                className="money"
-              >
-                {differenceMinor > 0 ? "Sobra " : "Falta "}
-                {fmtMinor(Math.abs(differenceMinor), currency)}
-              </Badge>
-            )}
-          </div>
-        </Card>
-
-        <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-line bg-card px-3.5 py-2.5">
-          <input
-            type="checkbox"
-            checked={createAdjustment}
-            onChange={(e) => setCreateAdjustment(e.target.checked)}
-            className="size-4 flex-none accent-brand"
-          />
-          <span className="text-sm font-medium text-ink-soft">
-            Registrar ajuste por la diferencia
-            {differenceMinor !== 0 &&
-              ` (${fmtSignedMinor(differenceMinor, currency)})`}
+      <div className={COUNT_LAYOUT.aside}>
+        {/* OJO, fijado por el test de arqueo: «1 750 CUP» a secas solo puede
+            casar con el total (CountSummary lo pinta como un nodo de texto),
+            así que el teórico vive dentro de la frase «Teórico: …», y solo
+            hay una insignia «Cuadra». */}
+        <CountSummary total={fmtMinor(totalMinor, currency)}>
+          <span className="money text-xs text-muted">
+            {`Teórico: ${fmtMinor(expectedMinor, currency)}`}
           </span>
-        </label>
+          {differenceMinor === 0 ? (
+            <Badge variant="ok">Cuadra</Badge>
+          ) : (
+            <Badge
+              variant={differenceMinor > 0 ? "warn" : "danger"}
+              className="money"
+            >
+              {differenceMinor > 0 ? "Sobra " : "Falta "}
+              {fmtMinor(Math.abs(differenceMinor), currency)}
+            </Badge>
+          )}
+        </CountSummary>
 
-        <Input
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          maxLength={200}
-          placeholder="Nota (opcional)"
-          aria-label="Nota (opcional)"
-        />
+        <div className="flex min-w-0 flex-col gap-4">
+          <label className="flex min-h-11 items-center gap-2.5 rounded-xl border border-line bg-card px-3.5 py-2.5">
+            <input
+              type="checkbox"
+              checked={createAdjustment}
+              onChange={(e) => setCreateAdjustment(e.target.checked)}
+              className="size-4 flex-none accent-brand"
+            />
+            <span className="text-sm font-medium text-ink-soft">
+              Registrar ajuste por la diferencia
+              {differenceMinor !== 0 &&
+                ` (${fmtSignedMinor(differenceMinor, currency)})`}
+            </span>
+          </label>
 
-        {error && (
-          <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-            {error}
-          </div>
-        )}
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-ink-soft">
+              Nota (opcional)
+            </span>
+            <Input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={200}
+              placeholder="Ej. Cierre del día"
+            />
+          </label>
 
-        <Button type="submit" size="lg" className="w-full" disabled={saving}>
-          {saving ? "Guardando…" : "Guardar arqueo"}
-        </Button>
+          <FormError>{error}</FormError>
+
+          <Button type="submit" size="lg" className="w-full" disabled={saving}>
+            {saving ? "Guardando…" : "Guardar arqueo"}
+          </Button>
+        </div>
       </div>
     </form>
   );

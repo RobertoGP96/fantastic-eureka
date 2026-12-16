@@ -39,7 +39,7 @@ export default async function CategoriasPage({
     <Page width="narrow">
       <ScreenHeader
         title="Categorías"
-        subtitle="Categorías de gastos e ingresos"
+        subtitle="Clasifican tus gastos e ingresos"
         backHref="/mas"
       />
 

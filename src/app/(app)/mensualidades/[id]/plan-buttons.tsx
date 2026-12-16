@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { deactivatePlan } from "@/app/actions/plan-actions";
+import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
 
 export function PlanButtons({ planId }: { planId: string }) {
@@ -14,13 +15,15 @@ export function PlanButtons({ planId }: { planId: string }) {
 
   const deactivate = async () => {
     setSaving(true);
-    const result = await deactivatePlan(planId);
-    setSaving(false);
-    setConfirming(false);
+    const result = await runAction(() => deactivatePlan(planId));
     if (result.success) {
+      // `saving` sigue en true: al refrescar, la mensualidad ya está
+      // finalizada y el detalle deja de pintar estos botones.
       showToast("Mensualidad finalizada");
       router.refresh();
     } else {
+      setSaving(false);
+      setConfirming(false);
       showToast(result.error);
     }
   };
@@ -38,7 +41,8 @@ export function PlanButtons({ planId }: { planId: string }) {
   return (
     <div className="flex w-full flex-col gap-2">
       <p className="text-xs text-ink-soft">
-        ¿Finalizar? Las cuotas pendientes se omiten.
+        ¿Finalizar la mensualidad? Su cuota pendiente se omite y no se generan
+        más. No se puede deshacer.
       </p>
       <div className="flex justify-end gap-2">
         <Button
@@ -47,7 +51,7 @@ export function PlanButtons({ planId }: { planId: string }) {
           disabled={saving}
           onClick={() => void deactivate()}
         >
-          Sí, finalizar
+          Finalizar
         </Button>
         <Button
           variant="ghost"

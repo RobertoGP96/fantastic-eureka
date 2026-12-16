@@ -7,8 +7,13 @@ import { DebtForm } from "./debt-form";
 
 export const dynamic = "force-dynamic";
 
-export default async function NuevaDeudaPage() {
+export default async function NuevaDeudaPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ contacto?: string | string[] }>;
+}) {
   const user = await requireSessionUser();
+  const { contacto } = await searchParams;
   const [contacts, currencies, accounts] = await Promise.all([
     prisma.contact.findMany({
       where: { userId: user.id },
@@ -27,12 +32,19 @@ export default async function NuevaDeudaPage() {
     }),
   ]);
 
+  // ?contacto=<id> llega desde el detalle de un contacto («+ Nueva deuda»).
+  // Solo vale si es uno de SUS contactos: un id ajeno o borrado se ignora y
+  // el formulario abre como siempre.
+  const preselected =
+    contacts.find((contact) => contact.id === contacto) ?? null;
+
   return (
     <Page width="form">
       <ScreenHeader
         title="Nueva deuda"
         subtitle="Lo que te deben o lo que debes"
-        backHref="/deudas"
+        // Quien vino desde un contacto vuelve a él, no a la lista de deudas.
+        backHref={preselected ? `/contactos/${preselected.id}` : "/deudas"}
       />
       <PageBody>
         <Card>
@@ -40,6 +52,7 @@ export default async function NuevaDeudaPage() {
             contacts={contacts}
             currencies={currencies}
             accounts={accounts}
+            defaultContactId={preselected?.id ?? null}
           />
         </Card>
       </PageBody>

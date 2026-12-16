@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRightLeft } from "lucide-react";
+import { FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -75,6 +77,11 @@ const MODES: { value: Mode; label: string }[] = [
   { value: "ingreso", label: "Ingreso" },
   { value: "transferencia", label: "Transferencia" },
 ];
+// Con una sola cuenta no hay adónde transferir: la opción se deshabilita en
+// vez de abrir un selector de destino vacío con el botón muerto.
+const MODES_SINGLE_ACCOUNT = MODES.map((option) =>
+  option.value === "transferencia" ? { ...option, disabled: true } : option
+);
 
 // Radix Select no admite value "": valor especial para «Sin categoría».
 const NO_CATEGORY = "__none__";
@@ -381,13 +388,7 @@ export function RegisterForm({
     }
   };
 
-  if (accounts.length === 0) {
-    return (
-      <Card dashed className="py-6 text-center text-sm text-muted">
-        Primero crea una cuenta para poder registrar movimientos.
-      </Card>
-    );
-  }
+  const canTransfer = accounts.length >= 2;
 
   // Los desgloses van ANTES del monto que rellenan; en multi-moneda el de
   // origen baja tras la tasa porque cuadra con el monto ya convertido.
@@ -420,9 +421,9 @@ export function RegisterForm({
     />
   );
 
-  // La tarjeta la pinta este componente (y no la página) porque sin cuentas
-  // se devuelve arriba el aviso discontinuo en su lugar. El formulario va en
-  // una constante y la tarjeta lo envuelve al final.
+  // La tarjeta la pinta este componente: es el contenedor (@container) de
+  // las rejillas del formulario y del desglose de denominaciones. Sin cuentas
+  // la página ni lo monta (muestra el vacío con su enlace a crear una).
   // RESTRICCIONES de los tests E2E sobre este marcado:
   //  - cada Select vive DENTRO de su <label>, cuyo primer hijo es un único
   //    elemento con el rótulo exacto («Cuenta», «Categoría (opcional)»);
@@ -437,13 +438,26 @@ export function RegisterForm({
         void submit();
       }}
     >
-      <Segmented
-        layout="fill"
-        ariaLabel="Tipo de movimiento"
-        options={MODES}
-        value={mode}
-        onValueChange={switchMode}
-      />
+      <div className="flex flex-col gap-1.5">
+        <Segmented
+          layout="fill"
+          ariaLabel="Tipo de movimiento"
+          options={canTransfer ? MODES : MODES_SINGLE_ACCOUNT}
+          value={mode}
+          onValueChange={switchMode}
+        />
+        {!canTransfer && (
+          <p className="text-xs text-muted">
+            Para transferir necesitas al menos dos cuentas.{" "}
+            <Link
+              href="/cuentas/nueva"
+              className="font-semibold text-brand-ink hover:text-brand-mid"
+            >
+              Crear otra cuenta
+            </Link>
+          </p>
+        )}
+      </div>
 
       <label className="flex flex-col gap-1.5">
         <span className="text-sm font-medium text-ink-soft">
@@ -571,14 +585,14 @@ export function RegisterForm({
               required
               className="flex-1"
             />
-            {/* Mismo alto que el campo de al lado: 44 px en táctil, 36 px
-                en escritorio. */}
+            {/* El botón de icono mide lo que el campo de al lado (44 px en
+                táctil, 36 px con ratón). */}
             <Button
               variant="outline"
               size="icon"
               onClick={flipRateDirection}
               aria-label="Invertir la dirección de la tasa"
-              className="size-11 flex-none dense:size-9"
+              className="flex-none"
             >
               <ArrowRightLeft />
             </Button>
@@ -643,7 +657,10 @@ export function RegisterForm({
         </label>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-3">
+      {/* Fecha y Nota comparten fila según el ancho de la TARJETA (@md), no
+          del viewport: con la barra lateral abierta la tarjeta es estrecha
+          aunque la pantalla no lo sea. */}
+      <div className="grid grid-cols-1 gap-4 @md:grid-cols-2 @md:gap-3">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-ink-soft">
             Fecha
@@ -669,11 +686,7 @@ export function RegisterForm({
         </label>
       </div>
 
-      {error && (
-        <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-          {error}
-        </div>
-      )}
+      <FormError>{error}</FormError>
 
       <Button
         type="submit"
@@ -695,5 +708,5 @@ export function RegisterForm({
     </form>
   );
 
-  return <Card>{form}</Card>;
+  return <Card className="@container">{form}</Card>;
 }

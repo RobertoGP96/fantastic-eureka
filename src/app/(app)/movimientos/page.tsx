@@ -1,4 +1,5 @@
-import { History } from "lucide-react";
+import Link from "next/link";
+import { Download, History } from "lucide-react";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
 import { SectionHeader } from "@/components/section-header";
@@ -6,6 +7,8 @@ import { StatCard, StatGrid } from "@/components/stat-card";
 import { EmptyState } from "@/components/empty-state";
 import { ProgressBar } from "@/components/progress-bar";
 import { TxList } from "@/components/tx-list";
+import { Alert } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { requireSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -50,7 +53,12 @@ export default async function MovimientosPage({
       where,
       include: {
         account: { select: { name: true } },
-        counterAccount: { select: { name: true } },
+        counterAccount: {
+          select: {
+            name: true,
+            currency: { select: { code: true, decimalPlaces: true } },
+          },
+        },
         currency: { select: { id: true, code: true, decimalPlaces: true } },
         counterCurrency: { select: { code: true, decimalPlaces: true } },
         category: { select: { name: true } },
@@ -66,9 +74,18 @@ export default async function MovimientosPage({
       where: { AND: [where, { kind: { in: ["INCOME", "EXPENSE"] } }] },
       _sum: { amountMinor: true },
     }),
+    // Las activas y, si el filtro apunta a una archivada (se llega desde su
+    // detalle con «Ver todos los movimientos»), también esa: sin ella el
+    // selector se quedaba sin rótulo mientras la lista sí venía filtrada.
     prisma.account.findMany({
-      where: { archived: false, userId: user.id },
-      select: { id: true, name: true },
+      where: {
+        userId: user.id,
+        OR: [
+          { archived: false },
+          ...(filters.cuenta ? [{ id: filters.cuenta }] : []),
+        ],
+      },
+      select: { id: true, name: true, archived: true },
       orderBy: { createdAt: "asc" },
     }),
     // Todas (también las ocultas): los totales nombran categorías inactivas.
@@ -83,7 +100,17 @@ export default async function MovimientosPage({
     }),
     latestRatesByCurrency(user.id),
   ]);
-  const categories = allCategories.filter((category) => category.active);
+  const accountOptions = accounts.map((account) => ({
+    id: account.id,
+    name: account.archived ? `${account.name} (archivada)` : account.name,
+  }));
+  // Igual con las categorías: las activas más la del filtro si está oculta.
+  const categoryOptions = allCategories
+    .filter((category) => category.active || category.id === filters.categoria)
+    .map((category) => ({
+      id: category.id,
+      name: category.active ? category.name : `${category.name} (oculta)`,
+    }));
   const categoryNames = new Map(allCategories.map((c) => [c.id, c.name]));
   const currencyById = new Map(currencies.map((c) => [c.id, c]));
   const base = currencies.find((currency) => currency.isBase) ?? null;
@@ -91,6 +118,8 @@ export default async function MovimientosPage({
   // Totales y reporte por categoría convertidos a moneda base con la tasa vigente.
   let expenseMinor = 0;
   let incomeMinor = 0;
+  // true si alguna cifra viene de otra moneda: los totales pasan a ser «≈».
+  let converted = false;
   const byCategory = new Map<string, number>();
   const missingRates = new Set<string>();
 
@@ -99,26 +128,30 @@ export default async function MovimientosPage({
       const currency = currencyById.get(group.currencyId);
       const sumMinor = group._sum.amountMinor ?? 0;
       if (!currency || sumMinor === 0) continue;
-      let converted = sumMinor;
+      let amountMinor = sumMinor;
       if (currency.id !== base.id) {
         const rate = rates.get(currency.id);
         if (!rate) {
           missingRates.add(currency.code);
           continue;
         }
-        converted = convertMinor(sumMinor, currency, base, rate.rateScaled);
+        amountMinor = convertMinor(sumMinor, currency, base, rate.rateScaled);
+        converted = true;
       }
       if (group.kind === "EXPENSE") {
-        expenseMinor += converted;
+        expenseMinor += amountMinor;
         const name =
           (group.categoryId && categoryNames.get(group.categoryId)) ||
           "Sin categoría";
-        byCategory.set(name, (byCategory.get(name) ?? 0) + converted);
+        byCategory.set(name, (byCategory.get(name) ?? 0) + amountMinor);
       } else {
-        incomeMinor += converted;
+        incomeMinor += amountMinor;
       }
     }
   }
+  const netMinor = incomeMinor - expenseMinor;
+  // Mismo prefijo que el saldo consolidado de Inicio y /cuentas.
+  const approx = converted ? "≈ " : "";
 
   const topCategories = [...byCategory.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -128,22 +161,26 @@ export default async function MovimientosPage({
   // Del más reciente al más antiguo: el orden ya viene de la consulta, aquí
   // NO se invierte. Con filtro de cuenta, las filas se pintan desde SU
   // perspectiva: una transferencia recibida entra en positivo y en la moneda
-  // de esa cuenta.
+  // de esa cuenta (en transferencias antiguas counterCurrency viene null y la
+  // moneda es la de la cuenta de destino).
   const perspective = filters.cuenta || undefined;
   const rows = transactions.map((tx) =>
-    toTxRow(tx, perspective, tx.counterCurrency ?? undefined)
+    toTxRow(
+      tx,
+      perspective,
+      tx.counterCurrency ?? tx.counterAccount?.currency ?? undefined
+    )
   );
   const hiddenCount = totalCount - transactions.length;
 
-  // Aviso de monedas sin tasa: un solo nodo que va al pie de «Gastos por
-  // categoría» o, si esa tarjeta no existe, bajo los totales.
-  const missingRatesNote = missingRates.size > 0 && (
-    <p className="rounded-xl bg-warn-bg px-3.5 py-2.5 text-xs font-medium text-warn">
-      Los montos en {[...missingRates].join(", ")} no se incluyen en los
-      totales por falta de tasa.
-    </p>
-  );
+  // El CSV sale con el mismo filtro que la pantalla.
+  const exportParams = new URLSearchParams({ mes: filters.mes });
+  if (filters.cuenta) exportParams.set("cuenta", filters.cuenta);
+  if (filters.categoria) exportParams.set("categoria", filters.categoria);
+  if (filters.tipo) exportParams.set("tipo", filters.tipo);
 
+  // Los nombres de categoría son texto, NO enlaces: los tests cuentan los
+  // enlaces de toda la página y solo esperan los de las filas.
   const categoryCard = base && topCategories.length > 0 && (
     <Card>
       <SectionHeader size="sm" title="Gastos por categoría" />
@@ -172,7 +209,7 @@ export default async function MovimientosPage({
       <EmptyState
         icon={History}
         title="Sin movimientos"
-        description="No hay movimientos con estos filtros. Prueba otro mes o registra uno nuevo."
+        description="No hay movimientos con estos filtros. Prueba otro período o registra uno nuevo."
         ctaLabel="Registrar"
         ctaHref="/registrar"
       />
@@ -195,50 +232,78 @@ export default async function MovimientosPage({
         title="Movimientos"
         subtitle={`${totalCount} ${totalCount === 1 ? "movimiento" : "movimientos"}`}
         backHref="/mas"
+        actions={
+          // <a> y no <Link>: es una descarga, no una navegación. En móvil
+          // queda «CSV»; el nombre completo va en aria-label.
+          <a
+            href={`/api/export?${exportParams.toString()}`}
+            aria-label="Exportar CSV"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download className="size-3.5" />
+            <span>
+              <span className="hidden @xl/main:inline">Exportar </span>
+              CSV
+            </span>
+          </a>
+        }
       />
 
       <PageBody>
         <FilterBar
           filters={filters}
-          accounts={accounts}
-          categories={categories}
+          accounts={accountOptions}
+          categories={categoryOptions}
         />
 
+        {/* Mismo orden que Inicio: ingresos, gastos y neto. En móvil el neto
+            ocupa las dos columnas en vez de dejar media fila vacía. */}
         {base && (expenseMinor > 0 || incomeMinor > 0) && (
-          <StatGrid cols={2}>
+          <StatGrid cols={3}>
             <StatCard
-              label="Gastos"
-              value={fmtMinorParts(expenseMinor, base).amount}
+              label="Ingresos"
+              value={`${approx}${fmtMinorParts(incomeMinor, base).amount}`}
               unit={base.code}
             />
             <StatCard
-              label="Ingresos"
-              value={fmtMinorParts(incomeMinor, base).amount}
+              label="Gastos"
+              value={`${approx}${fmtMinorParts(expenseMinor, base).amount}`}
               unit={base.code}
-              tone="ok"
+            />
+            <StatCard
+              label="Neto"
+              value={`${approx}${fmtMinorParts(netMinor, base).amount}`}
+              unit={base.code}
+              tone={netMinor < 0 ? "danger" : "default"}
+              className="col-span-2 @2xl/main:col-span-1"
             />
           </StatGrid>
         )}
 
+        {/* El aviso califica los totales: va pegado a ellos, no al pie. */}
+        {missingRates.size > 0 && (
+          <Alert tone="warn" className="text-xs">
+            Los montos en {[...missingRates].join(", ")} no entran en los
+            totales por falta de tasa.{" "}
+            <Link href="/tasas" className="underline">
+              Registrar tasa
+            </Link>
+          </Alert>
+        )}
+
         {categoryCard ? (
-          <div className="grid gap-5 @4xl/main:grid-cols-12">
+          // La lista va primero también en móvil: es el contenido de la
+          // página, y el resumen por categoría la empujaba bajo el pliegue.
+          <div className="grid grid-cols-1 gap-5 @4xl/main:grid-cols-12">
             <div className="flex min-w-0 flex-col gap-3 @4xl/main:col-span-8">
               {list}
             </div>
-            {/* order-first: en móvil el resumen por categoría va ANTES de la
-                lista; en escritorio es la columna lateral. */}
-            <div className="order-first flex min-w-0 flex-col gap-3 @4xl/main:order-none @4xl/main:col-span-4">
-              {categoryCard}
-              {missingRatesNote}
-            </div>
+            <div className="min-w-0 @4xl/main:col-span-4">{categoryCard}</div>
           </div>
         ) : (
           // Sin gastos que desglosar no hay columna lateral: la lista ocupa
           // todo el ancho.
-          <>
-            {missingRatesNote}
-            <div className="flex flex-col gap-3">{list}</div>
-          </>
+          <div className="flex flex-col gap-3">{list}</div>
         )}
       </PageBody>
     </Page>

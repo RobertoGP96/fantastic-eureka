@@ -12,7 +12,9 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 
-// Etiquetas de segmentos estáticos conocidos (ruta completa → label).
+// Etiquetas de segmentos estáticos conocidos (ruta completa → label). Una
+// clave de un solo segmento («/editar») vale además como sufijo de cualquier
+// ruta: así /movimientos/[id]/editar se lee «Editar».
 const STATIC_LABELS: Record<string, string> = {
   "/cuentas": "Cuentas",
   "/cuentas/nueva": "Nueva cuenta",
@@ -23,6 +25,8 @@ const STATIC_LABELS: Record<string, string> = {
   "/deudas/nueva": "Nueva deuda",
   "/mensualidades": "Mensualidades",
   "/mensualidades/nueva": "Nueva mensualidad",
+  "/contactos": "Contactos",
+  "/contactos/nuevo": "Nuevo contacto",
   "/conteo": "Conteo de efectivo",
   "/calculadora": "Calculadora de efectivo",
   "/tasas": "Tasas de cambio",
@@ -34,18 +38,33 @@ const STATIC_LABELS: Record<string, string> = {
   "/editar": "Editar",
 };
 
-interface Crumb {
+// Nombre del detalle ([id]) de cada sección, por su primer segmento. El
+// breadcrumb no conoce el nombre real (cuenta, contacto…): dice QUÉ es, y el
+// <h1> de la página dice cuál. Antes solo dos secciones tenían nombre y el
+// resto caía en un «Detalle» genérico.
+const DETAIL_LABELS: Record<string, string> = {
+  cuentas: "Cuenta",
+  movimientos: "Movimiento",
+  deudas: "Deuda",
+  mensualidades: "Mensualidad",
+  contactos: "Contacto",
+  conteo: "Arqueo",
+  monedas: "Moneda",
+};
+
+export interface Crumb {
   href: string;
   label: string;
-  // Sin página propia: se muestra pero no enlaza.
-  linkable: boolean;
 }
 
-// Rutas intermedias que no tienen página propia.
-const NON_LINKABLE = new Set<string>();
+const upper = (segment: string) => decodeURIComponent(segment).toUpperCase();
 
-function buildCrumbs(pathname: string): Crumb[] {
-  const crumbs: Crumb[] = [{ href: "/", label: "Inicio", linkable: true }];
+/**
+ * Migas de una ruta: siempre empiezan en «Inicio» y añaden una por segmento.
+ * Pura (sin hooks) para poder testearla sin montar el componente.
+ */
+export function buildCrumbs(pathname: string): Crumb[] {
+  const crumbs: Crumb[] = [{ href: "/", label: "Inicio" }];
   if (pathname === "/") return crumbs;
 
   const segments = pathname.split("/").filter(Boolean);
@@ -53,30 +72,26 @@ function buildCrumbs(pathname: string): Crumb[] {
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i];
     path += `/${segment}`;
-    const staticLabel = STATIC_LABELS[path] ?? STATIC_LABELS[`/${segment}`];
-    let label = staticLabel;
+    let label = STATIC_LABELS[path] ?? STATIC_LABELS[`/${segment}`];
     if (!label) {
-      // Segmento dinámico: /tasas/[from]/[to] muestra el par; el resto, «Detalle».
+      // Segmento dinámico. /tasas/[from]/[to] es el único detalle de dos
+      // niveles: sus códigos se funden en una sola miga con el par.
       if (segments[0] === "tasas" && i === 2) {
-        crumbs.pop(); // quita el crumb del [from]
-        label = `${decodeURIComponent(segments[1]).toUpperCase()} → ${decodeURIComponent(segment).toUpperCase()}`;
+        crumbs.pop(); // quita la miga del [from], que no tiene página propia
+        label = `${upper(segments[1])} → ${upper(segment)}`;
       } else if (segments[0] === "tasas" && i === 1) {
-        label = decodeURIComponent(segment).toUpperCase();
-      } else if (segments[0] === "conteo" && i === 1) {
-        label = "Arqueo";
-      } else if (segments[0] === "mensualidades" && i === 1) {
-        label = "Mensualidad";
+        label = upper(segment);
       } else {
-        label = "Detalle";
+        label = (i === 1 && DETAIL_LABELS[segments[0]]) || "Detalle";
       }
     }
-    crumbs.push({ href: path, label, linkable: !NON_LINKABLE.has(path) });
+    crumbs.push({ href: path, label });
   }
   return crumbs;
 }
 
 // Breadcrumb del header de escritorio: se deriva de la ruta actual.
-// Los ids dinámicos se muestran con etiquetas genéricas (Detalle, Arqueo…).
+// Los ids dinámicos se muestran con el nombre de lo que son (Cuenta, Deuda…).
 export function AppBreadcrumb() {
   const pathname = usePathname();
   const crumbs = buildCrumbs(pathname);
@@ -91,12 +106,10 @@ export function AppBreadcrumb() {
             <BreadcrumbItem className="whitespace-nowrap">
               {i === last ? (
                 <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
-              ) : crumb.linkable ? (
+              ) : (
                 <BreadcrumbLink asChild>
                   <Link href={crumb.href}>{crumb.label}</Link>
                 </BreadcrumbLink>
-              ) : (
-                <span>{crumb.label}</span>
               )}
             </BreadcrumbItem>
           </Fragment>

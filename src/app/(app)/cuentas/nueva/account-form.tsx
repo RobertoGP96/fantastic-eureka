@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
@@ -22,6 +23,7 @@ import {
   ACCOUNT_TYPE_LABELS,
   isCashLikeType,
   isDigitalCurrencyKind,
+  type AccountType,
 } from "@/lib/domain";
 
 interface CurrencyOption {
@@ -42,6 +44,17 @@ const TYPE_OPTIONS = ACCOUNT_TYPES.map((accountType) => ({
   value: accountType,
   label: ACCOUNT_TYPE_LABELS[accountType],
 }));
+
+// Qué implica cada tipo. Se explica aquí porque la elección es definitiva (el
+// tipo no se edita después) y «Caja» cambia cómo se registra cada movimiento.
+const TYPE_HELP: Record<AccountType, string> = {
+  CASH: "Efectivo que guardas o llevas contigo; puedes cuadrarlo con un arqueo cuando quieras.",
+  CASH_BOX:
+    "Caja que se lleva por billetes y monedas: cada movimiento pedirá su desglose de denominaciones.",
+  BANK: "Cuenta bancaria: su saldo se lleva con los movimientos, sin arqueos.",
+  DIGITAL:
+    "Saldo sin efectivo (tarjeta, monedero, MLC): sin arqueos ni denominaciones.",
+};
 
 export function AccountForm({
   currencies,
@@ -144,22 +157,20 @@ export function AccountForm({
           value={type}
           onValueChange={pickType}
         />
+        <p className="text-xs text-muted">
+          {TYPE_HELP[type as AccountType]} El tipo no se puede cambiar
+          después.
+        </p>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium text-ink-soft">
-          Icono (opcional; si no eliges, se usa el del tipo)
-        </span>
-        <IconPicker value={icon} onChange={setIcon} />
-      </div>
-
-      {/* Moneda y Grupo comparten fila desde `sm` (breakpoint de viewport a
-          propósito: la tarjeta tiene ancho máximo fijo). Sin grupos, Moneda
-          ocupa todo el ancho. */}
+      {/* Moneda y Grupo comparten fila según el ancho de la TARJETA (@md),
+          no del viewport: con la barra lateral abierta la tarjeta es estrecha
+          aunque la pantalla no lo sea. Sin grupos, Moneda ocupa todo el
+          ancho. */}
       <div
         className={cn(
           "grid grid-cols-1 gap-4",
-          groups.length > 0 && "sm:grid-cols-2 sm:gap-3"
+          groups.length > 0 && "@md:grid-cols-2 @md:gap-3"
         )}
       >
         {/* El primer hijo del label es SOLO el rótulo: el test E2E abre el
@@ -221,11 +232,18 @@ export function AccountForm({
         />
       </label>
 
-      {error && (
-        <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-          {error}
-        </div>
-      )}
+      {/* Lo opcional y decorativo va tras los campos que definen la cuenta. */}
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-medium text-ink-soft">
+          Icono (opcional)
+        </span>
+        <IconPicker value={icon} onChange={setIcon} />
+        <span className="text-xs text-muted">
+          Si no eliges ninguno, se usa el del tipo de cuenta.
+        </span>
+      </div>
+
+      <FormError>{error}</FormError>
 
       <Button
         type="submit"

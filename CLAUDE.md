@@ -70,7 +70,12 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   (`src/lib/run-action.ts`), que convierte un fallo de red en un
   `ActionResult` de error, y `saving` solo vuelve a false en la rama de
   error: tras un éxito el botón sigue deshabilitado mientras navega (si no,
-  un segundo toque duplicaba el registro).
+  un segundo toque duplicaba el registro). Vale también para los formularios
+  que NO navegan (`SettleInstallment`, `PaymentForm`): se quedan
+  deshabilitados hasta que el `router.refresh()` les cambia la `key`, así que
+  quien los monte DEBE darles una `key` que cambie con cada operación (cuota +
+  cuenta + monto propuesto). Ningún componente cliente llama a una action sin
+  `runAction` (cerrar sesión incluido: `useLogout()` en `user-menu.tsx`).
 - **Errores de servicio**: el `catch` genérico de un servicio devuelve
   `unexpectedFailure(scope, error, mensaje)` (`services/context.ts`), que
   marca `retryable` cuando el fallo es de infraestructura (conexión, pool,
@@ -114,7 +119,9 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   token Bearer sobre la tabla `Session`, pull incremental por `updatedAt` +
   lápidas y push idempotente por `opId` que llama a los MISMOS servicios.
   Contrato completo en `docs/mobile-api.md`: si añades una operación que
-  muta datos, añádela a `src/lib/sync/op-registry.ts` y al contrato.
+  muta datos, añádela a `src/lib/sync/op-registry.ts` y al contrato. Los
+  servicios se testean sin BD con el Prisma falso en memoria de
+  `src/test/fake-db.ts`.
 - **Deudas**: saldo pendiente = totalMinor − Σ DebtPayment. Saldar/omitir una
   cuota genera la siguiente vía `advancePlan` (recurrencia en
   `src/lib/dates.ts`, con clamp de fin de mes). Cuota VENCIDA es estado
@@ -123,8 +130,15 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   `?dir=cobrar|pagar`; antes el default RECEIVABLE escondía las por pagar) y
   las saldadas/canceladas NO desaparecen: van a la sección «Historial»
   (badge Saldada/Cancelada). Cabecera con el pendiente por moneda separado
-  en «Me deben» / «Debo»; cada tarjeta lleva avatar de iniciales, barra de
-  progreso del abonado y badge de la próxima cuota. Deudas y
+  en «Me deben» / «Debo»; cada fila (`DebtRow`) lleva avatar de iniciales,
+  barra de progreso del abonado y badge de la próxima cuota, y las abiertas
+  se ordenan por urgencia (`compareDebtsByUrgency`: cuota más cercana
+  primero) con el badge «N con cuota vencida» en la cabecera. Lógica pura en
+  `src/lib/debts-core.ts` (con tests): `debtProgress`, `abonadoLabel` (la
+  frase «Abonado X de Y (N%)» que fijan los E2E), `pendingByCurrency`,
+  `settleDefaultMinor`. El detalle `/deudas/[id]` lleva badges de dirección
+  Y estado, cada abono enlaza a su movimiento y una tarjeta «Contacto»
+  enlaza a `/contactos/[id]`. Deudas y
   planes se pueden ELIMINAR desde su detalle
   (`src/components/delete-entity-button.tsx`, confirmación inline →
   `deleteDebt`/`deletePlan`): se borra el seguimiento (abonos, planes
@@ -143,8 +157,62 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   al detalle. La cabecera suma el compromiso mensual por moneda separando
   pago/cobro — lógica pura en `src/lib/plans-core.ts` (con tests):
   `monthlyEquivalentMinor` (semanal ×52/12, quincenal ×26/12, ONCE = 0),
-  `monthlyCommitmentByCurrency`, `nextPending`, `comparePlansByUrgency` y
-  `dueTone` (el ternario de color del badge, antes repetido en cada vista).
+  `monthlyCommitmentByCurrency`, `nextPending`, `comparePlansByUrgency`,
+  `dueTone` (el ternario de color del badge, antes repetido en cada vista),
+  `planContactName`/`planContactId`, `installmentHref` y `upcomingPlans`. La
+  lista carga de cada plan SOLO su próxima cuota pendiente y un conteo
+  filtrado de saldadas (no todas las cuotas). «Omitir» pide confirmación en
+  línea (no se puede deshacer). El detalle `/mensualidades/[id]` muestra lo
+  REALMENTE pagado (monto del movimiento, no el planificado; cada cuota
+  saldada enlaza a su movimiento), KPIs Cuota / Pagado|Cobrado / Cuotas
+  saldadas («N de M» con barra si hay fecha de fin) / Termina, «Próximas
+  fechas» (`projectDueDates` en `dates.ts`, misma regla que `advancePlan`) y
+  una tarjeta «Mensualidad finalizada» con el motivo; esa lógica pura vive en
+  `mensualidades/[id]/plan-detail.ts` (con tests). «Terminó» solo se dice con
+  la fecha de fin ya pasada; si no, «Fin previsto».
+- **Contactos** (`/contactos`): las personas de deudas y mensualidades tienen
+  vistas propias. Lista (`?ver=cobrar|pagar`, buscador a partir de 7
+  contactos) con lo pendiente por moneda de cada uno («me debe» / «le debo»),
+  sus deudas abiertas y mensualidades activas y la próxima cuota; TRES
+  consultas fijas agregadas en memoria con `summarizeContacts`
+  (`src/lib/contacts-core.ts`, con tests) — nunca una consulta por contacto.
+  Alta en `/contactos/nuevo` y detalle `/contactos/[id]`: KPIs «Me debe» /
+  «Le debo», sus deudas y mensualidades con las MISMAS filas que las listas
+  (`DebtRow primary="description"`, `PlanRow secondary="kind"`, sin formulario
+  de saldar), los movimientos nacidos de sus abonos y cuotas, edición en
+  línea (nombre, teléfono, nota; con teléfono, enlaces «Llamar» y
+  «WhatsApp»), «Fusionar con otro contacto» y eliminar. Backend en
+  `src/lib/services/contact-service.ts` + `contact-actions.ts` (ops móviles
+  `contact.create|update|delete|merge`, lápida `contact`): `updateContact`
+  REEMPLAZA nombre, teléfono y nota (el formulario manda siempre los tres);
+  `deleteContact` se BLOQUEA si el contacto tiene alguna deuda (FK Restrict)
+  y deja sus mensualidades «Sin contacto»; `mergeContacts` pasa deudas y
+  planes al destino en una sola transacción. La BD NO tiene unicidad por
+  nombre: en la web, crear con un nombre que ya existe (`normalizeContactName`
+  ignora mayúsculas, acentos y espacios, pero conserva la «ñ») reutiliza el
+  contacto o se rechaza; el móvil, que manda su propio id, nunca deduplica —
+  de ahí el aviso de duplicados en la lista y la fusión. El campo «Contacto»
+  de los formularios de deuda y mensualidad es `ContactField`
+  (`src/components/contact-field.tsx`: «+ Nuevo contacto» con su input
+  «Nombre del contacto», y «Sin contacto» en mensualidades); ambos aceptan
+  `?contacto=<id>` para preseleccionarlo.
+- **Piezas compartidas de compromisos** (deudas, mensualidades, contactos,
+  gadgets de Inicio, «Próximos vencimientos», campana): un único mapa de
+  tonos en `src/components/icon-tile.tsx` (`debtTone`/`planTone`/`debtIcon`/
+  `planIcon`): `ok` = dinero que entra (por cobrar / cobro), `accent` = que
+  sale (por pagar / pago), `danger` = vencida, `neutral` = cerrada. El ámbar
+  NO codifica dirección, y donde se mezclan ambas la dirección va también en
+  TEXTO (los dos tintes apenas se distinguen). Filas `DebtRow`/
+  `DebtHistoryRow` (`debt-row.tsx`) y `PlanRow`/`PlanHistoryRow`
+  (`plan-row.tsx`), `DueBadge` (`due-badge.tsx`), `TotalsStatCard`
+  (`totals-stat-card.tsx`, KPI multi-moneda) y `CommitmentsNav` (pestañas
+  Deudas | Mensualidades | Contactos, SOLO móvil: en escritorio ya están en
+  el sidebar). `DueBadge` y las filas resuelven «hoy» al pintar: van en
+  componentes de SERVIDOR; a un componente cliente se le pasa el texto ya
+  resuelto. Loaders con `cache()` y una sola consulta: `openDebtsOverview`
+  (`src/lib/debts.ts`) y `activePlansOverview` (`src/lib/plans.ts`); devuelven
+  el array ya ordenado por urgencia y compartido en el render — copiar antes
+  de reordenar.
 - **Cuenta vinculada**: `Debt.accountId` y `PaymentPlan.accountId` (opcionales,
   onDelete: SetNull, misma moneda validada en la action) guardan la cuenta
   preferida; se elige al crear y se edita en el detalle
@@ -161,7 +229,11 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   consolidado en base (prefijo «≈») MÁS chips con el total por cada divisa
   usada en el grupo (`totalsByCurrency` en `balances-core.ts`, con tests) —
   los chips se omiten solo si el grupo entero está en la base, y se muestran
-  aunque falte alguna tasa (el consolidado sí desaparece sin tasa).
+  aunque falte alguna tasa (el consolidado sí desaparece sin tasa). Arriba,
+  un `StatGrid` con «Saldo total» (mismo `consolidatedTotalMinor` y mismo «—»
+  sin tasa que Inicio) y «Por moneda» cuando hay más divisas que la base. La
+  rejilla de teselas es `AccountGrid` (`cuentas/account-card.tsx`), también
+  en `/cuentas/archivadas`.
 - **Tipos de cuenta**: CASH | CASH_BOX | BANK | DIGITAL (`domain.ts`).
   CASH_BOX («Caja (denominaciones)») es como CASH pero su detalle muestra
   «Denominaciones en caja» (`src/components/denomination-availability.tsx`).
@@ -190,7 +262,10 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   `src/lib/counting.ts` (clampQty/countedTotalMinor, con tests). Las usan el
   arqueo (`/conteo/[id]`) y la calculadora `/calculadora` (contar efectivo
   por moneda SIN cuenta ni escritura en BD; accesos con icono calculadora en
-  Inicio, /conteo, /mas y el sidebar).
+  Inicio, /conteo, /mas y el sidebar). Las dos comparten maquetación y
+  tarjeta de total (`COUNT_LAYOUT` y `CountSummary`, exportados del mismo
+  archivo): en móvil el total se queda pegado arriba mientras se cuenta; el
+  total es UN solo nodo de texto (lo exige `e2e/arqueo.spec.ts`).
 - **Notificaciones de cuotas**: campana con las cuotas PENDING vencidas o
   que vencen en ≤7 días (`upcomingInstallments`, máx 8; contador ámbar, rojo
   si hay vencidas). `src/components/installment-notifications.tsx` (server) →
@@ -202,10 +277,17 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   (`toInstallmentNotices`). `upcomingInstallments` va con `cache()` de React:
   campana y sección «Próximos vencimientos» comparten una consulta. El layout
   NO se re-renderiza al navegar: la campana se refresca con cada acción que
-  revalida y al recargar.
+  revalida y al recargar. Cada aviso lleva la flecha y el tono de su tipo
+  (mapa de tonos compartido) y el pie enlaza a `/mensualidades`.
 - **Editar/eliminar cuentas**: en el detalle,
-  `src/components/account-editor.tsx` (renombrar, archivar/activar y
-  eliminar con confirmación inline que avisa del borrado del historial).
+  `src/components/account-editor.tsx` exporta `AccountSettings` (UNA tarjeta
+  «Ajustes de la cuenta»: nombre, icono, grupo y estado), `ArchivedAccountNotice`
+  (aviso arriba con «Activar») y `AccountDeleteButton` (eliminar, al final de
+  la columna lateral, con confirmación inline que avisa del borrado del
+  historial). El detalle añade «Ver todos los movimientos» (FUERA de la
+  sección «Movimientos recientes», que solo puede contener las filas: E2E) y
+  la tarjeta «Compromisos vinculados» (`cuentas/[id]/linked-commitments.tsx`:
+  deudas abiertas y mensualidades activas cuya cuenta habitual es esta).
   `deleteAccount` borra en cascada TODO el historial: movimientos por ambos
   lados (incluidas transferencias con otras cuentas), arqueos y los
   DebtPayment de esos movimientos (FK Restrict — se borran antes y el
@@ -233,7 +315,9 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   últimos 100 movimientos con `TxList readOnly` (las filas no enlazan al
   detalle privado). Código inválido/caducado/revocado → redirect a
   `/compartir?invalido=1`. El middleware deja pasar `/compartir*` sin
-  cookie. Es SOLO LECTURA: nada de esa vista escribe en BD.
+  cookie. Es SOLO LECTURA: nada de esa vista escribe en BD. El vencimiento
+  se lee en relativo («Vence en 5 h 20 min», `compartir/expiry.ts` con tests
+  + `share-expiry-card.tsx`, que fija la hora tras montar).
 - **Actividad de la cuenta**: gráfico de barras a todo el ancho en el detalle
   (`src/components/account-activity-chart.tsx`, SVG puro sin librería):
   entradas hacia arriba (ok) y salidas hacia abajo (danger) sobre la línea
@@ -252,16 +336,27 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
 - **Orden de los listados de movimientos**: SIEMPRE del más reciente al más
   antiguo, tal cual sale de la consulta (`occurredAt desc`, desempate
   `createdAt desc`): `/movimientos`, «Movimientos recientes» del detalle de
-  cuenta, el gadget de cuenta de Inicio y `/compartir/[token]`. A petición
+  cuenta y del detalle de contacto, el gadget de cuenta de Inicio y
+  `/compartir/[token]`. A petición
   del usuario (2026-11-27) — NO invertir las filas al pintar (un `.reverse()`
   de agosto dejaba el más reciente al final). Lo vigila
   `e2e/registrar-gasto.spec.ts`. El CSV de `/api/export` NO entra en esta
-  regla: sigue en orden ascendente.
+  regla: sigue en orden ascendente. En cada fila de `TxList` la fecha abre el
+  subtítulo en su propio `<time>` que no se encoge (`txDateLabel`: sin año si
+  es el actual) — antes iba al final de una línea truncada y en móvil no se
+  veía. `/movimientos` abre con Ingresos / Gastos / Neto (orden de Inicio),
+  un control explícito «Mes | Todo», filtros como chips con aria-label y
+  «Exportar CSV» en la cabecera; los filtros son comboboxes/botones y las
+  categorías texto plano, nunca enlaces (contrato E2E de enlaces de la página).
 - **Detalle de movimiento**: `/movimientos/[id]` (todas las filas de
-  `tx-list.tsx` enlazan ahí). Muestra cuentas origen/destino, monto original
-  multi-moneda, tasa (`fmtRate`, counterCurrency por 1 de la moneda del
-  movimiento), categoría, nota, fechas y el vínculo a deuda/plan si el
-  movimiento nació de un abono o cuota.
+  `tx-list.tsx` enlazan ahí; la vista es `movimientos/[id]/movement-detail.tsx`
+  y la página solo consulta). El `<h1>` es el título que el movimiento tiene
+  en las listas (`txTitle` en `tx-rows.ts`) y el monto es la cifra principal.
+  Muestra cuentas origen/destino, monto original multi-moneda, tasa
+  (`fmtRate`, counterCurrency por 1 de la moneda del movimiento), categoría,
+  nota, fechas y «Vinculado a»: la deuda, la mensualidad y el contacto
+  (`/contactos/[id]`) si el movimiento nació de un abono o cuota. Un ajuste
+  de arqueo explica por qué no se puede editar ni eliminar.
 - **Editar/eliminar movimientos**: desde el detalle. Editar
   (`/movimientos/[id]/editar` + `updateTransaction`): monto, monto del otro
   lado (transferencias entre monedas y multi-moneda; la tasa implícita se
@@ -300,7 +395,11 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   (`src/components/rate-line-chart.tsx`, SVG puro con crosshair/tooltip);
   las tarjetas de `/tasas` enlazan al detalle y llevan sparkline
   (`src/components/rate-sparkline.tsx`). Series por par con una sola
-  consulta: `pairRateSeries()` en `src/lib/rates.ts`.
+  consulta: `pairRateSeries()` en `src/lib/rates.ts`. El detalle del par
+  trae «Registrar tasa» ya fijada a ese par (`RateForm` con `lockPair`). En
+  `/tasas` y `/monedas` el contenido va antes que los formularios de alta en
+  el DOM (en móvil primero se ve lo que hay); las monedas llevan sus acciones
+  en un menú ⋮ («Hacer base», «Ocultar»/«Mostrar»).
 - **Dashboard**: métricas en `src/lib/metrics.ts` (Prisma) sobre la lógica
   pura testeable de `src/lib/metrics-core.ts` (agrupación mensual y conversión
   a base). Inicio abre con 4 KPIs (`StatCard`): «Saldo total ≈ base»
@@ -325,18 +424,50 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   los movimientos de cada día del último año; lógica pura en
   `src/lib/activity-map.ts` con tests, consulta `activityMapData` — solo
   `occurredAt` — y render de servidor en `src/components/activity-map.tsx`,
-  que recorta las semanas antiguas según el ancho). Un tipo de gadget NUEVO
-  necesita su rama en `page.tsx` ANTES del caso final, que asume `ratePair`.
+  que recorta las semanas antiguas según el ancho). Y cuatro de compromisos
+  (`src/components/commitment-widgets.tsx`): `debtsSummary` («Resumen de
+  deudas»: «Me deben» / «Debo» por moneda + las N deudas más urgentes;
+  config `debtDirection` all|receivable|payable y `rows` 0|3|5),
+  `debtCard` («Tarjeta de deuda», `debtId`), `plansSummary` («Resumen de
+  mensualidades»: «Pago al mes» / «Cobro al mes» + próximas cuotas; `planKind`
+  all|pay|collect y `rows`) y `planCard` («Tarjeta de mensualidad», `planId`;
+  solo lectura, sin `SettleInstallment`). Los resúmenes leen los loaders con
+  `cache()` (`openDebtsOverview`, que también usa `dashboardMetrics`, y
+  `activePlansOverview`); las tarjetas, UNA consulta por tipo para todas
+  (`loadDebtCards`/`loadPlanCards`), y nada si no hay gadget de ese tipo. Un
+  tipo de gadget NUEVO toca: `WIDGET_TYPES`/labels/tamaño/`normalizeWidget`
+  en `dashboard-prefs.ts`, sus claves en `dashboardPrefsSchema`
+  (`schemas.ts`: Zod ELIMINA las que no liste; el valor lo limpia la
+  normalización, no el esquema), la validación de ids en `dashboard-service`
+  y su rama en el `switch` de `page.tsx`, que es exhaustivo (sin rama no
+  compila). Cada gadget se pinta dentro de `WidgetGuard` (try/catch de
+  servidor: si su consulta falla muestra «No se pudo cargar» en su celda en
+  vez de tumbar Inicio, que es donde vive el personalizador) — por eso un
+  gadget espera TODOS sus datos antes de devolver JSX y no usa
+  `redirect()`/`notFound()`. En Inicio ningún encabezado de gadget puede
+  contener «Cuentas» ni «Próximos vencimientos» (localizadores E2E).
   Render en `src/components/dashboard-widgets.tsx` (server), edición en
   `src/components/dashboard-customizer.tsx` (sheet «Personalizar Inicio»:
-  orden/visibilidad, alta/baja de gadgets y qué cuentas lista la sección
-  Cuentas — `accountIds` null = todas; los gadgets NO se filtran por eso).
-  `saveDashboardPrefs` valida propiedad de cuentas/monedas referenciadas y
-  descarta en silencio las ajenas. En escritorio las secciones se reparten en
+  orden/visibilidad, alta/edición/baja de gadgets con su formulario bajo la
+  fila, contador «n / 12» y qué cuentas lista la sección Cuentas —
+  `accountIds` null = todas; los gadgets NO se filtran por eso).
+  `saveDashboardPrefs` valida propiedad de cuentas, monedas, deudas y
+  mensualidades referenciadas y descarta en silencio las ajenas (una deuda
+  saldada o una mensualidad finalizada sí se conservan). En escritorio las
+  secciones se reparten en
   filas de 12 columnas respetando el orden del usuario (`packDashboardRows`
   en `src/lib/dashboard-layout.ts`, con tests: ancha + estrecha = 8/4, dos
   iguales = 6/6, sola = 12). Una sección sin datos NO se registra, así no
-  deja hueco: por eso la página carga ella misma las cuotas próximas.
+  deja hueco: por eso la página carga ella misma las cuotas próximas. Los
+  gadgets van juntos en la sección «Panel» (`src/components/bento-panel.tsx`,
+  reordenables arrastrando el asa en escritorio): rejilla de 3 columnas
+  iguales en `@4xl/main` donde pequeño/mediano/grande = 1/2/3 columnas (2
+  columnas en `@2xl/main`, con el grande limitado a 2; 1 en móvil; lo fija
+  `bento-panel.test.tsx`). Su hueco en escritorio (gap-5) es el de las filas
+  de secciones, así 1 y 2 columnas alinean con las celdas 4/12 y 8/12. Sin
+  `grid-flow-dense`: se respeta el orden del usuario aunque quede un hueco.
+  Cada celda es `@container/widget`: un gadget se adapta a SU ancho
+  (`@md/widget:`…), no al de la página.
 - **Rendimiento de navegación**: skeleton global en
   `src/app/(app)/loading.tsx` (todas las páginas son force-dynamic: sin él no
   hay feedback al navegar) y `experimental.staleTimes.dynamic = 30` en
@@ -397,10 +528,18 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
     (`<h2>` real), `Card` (`ui/card.tsx`), `Segmented`/`SegmentedLinks`
     (`ui/segmented.tsx`), `ProgressBar`, `Sparkline`, `buttonVariants()` para
     enlaces con aspecto de botón y `SelectTrigger variant="form"`. Las listas
-    son UNA tarjeta con filas divididas (`divide-y divide-line-2`), no una
-    tarjeta por fila; siguen como teselas en rejilla cuentas, cajas, pares de
-    tasas y denominaciones. Las cifras clave de cada pantalla van en
-    `StatCard`, no en la cabecera.
+    son UNA tarjeta con filas divididas, no una tarjeta por fila:
+    `ListCard`/`ListRow` (`ui/list.tsx`; con `href` la fila es UN enlace con
+    anillo de foco interior); siguen como teselas en rejilla cuentas, cajas,
+    pares de tasas y denominaciones. Las cifras clave de cada pantalla van en
+    `StatCard`, no en la cabecera. Avisos y errores de formulario:
+    `Alert`/`FormError` (`ui/alert.tsx`, `role="alert"`; `FormError` no pinta
+    nada sin contenido) — no retipear el banner rojo. Teselas de icono y
+    avatares de iniciales: `IconTile`/`InitialsAvatar` (`icon-tile.tsx`).
+    Vacíos dentro de una sección: `EmptyState compact` (su título sigue siendo
+    un `<p>`). Fechas: `fmtDate`/`fmtDateTime` (`format.ts`), no un
+    `Intl.DateTimeFormat` por archivo. `Button` `sm` mide 40 px en táctil (con
+    área de toque de 44) y 32 con `dense:`; `icon`, 44/36.
   - **Gráficos**: una sola serie de acento (`chart-1`), comparación en gris
     (`chart-2`) y contexto en `chart-track`; todo SVG/CSS a mano.
   Componentes base en `src/components/ui/`. Logotipo FE
@@ -445,9 +584,14 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   `bottom-nav.tsx` (plana, «+» al centro). El layout de `(app)` monta
   SidebarProvider + SidebarInset (que es
   un `<div>`: el `<main>` lo pone cada página con `<Page>`) y la columna de
-  contenido `@container/main` (`max-w-6xl`). `/mensualidades` tiene entrada
-  propia en el sidebar y en `/mas`; en la barra inferior cuelga de la pestaña
-  Deudas (las dos vistas se enlazan mutuamente).
+  contenido `@container/main` (`max-w-6xl`). `/mensualidades` y `/contactos`
+  tienen entrada propia en el sidebar (grupo Compromisos) y en `/mas`; en la
+  barra inferior cuelgan de la pestaña Deudas, y en móvil las tres listas se
+  enlazan con las pestañas `CommitmentsNav` (primer hijo de `PageBody`).
+  `/mas` es el centro móvil: secciones Compromisos / Efectivo / Registros /
+  Ajustes / Cuenta, cada una UNA `ListCard` (`mas/menu-sections.tsx`). El
+  breadcrumb rotula los detalles por su tipo (Cuenta, Movimiento, Deuda,
+  Mensualidad, Contacto…) con `buildCrumbs` (`app-breadcrumb.tsx`, con tests).
 ## Gotchas
 
 - Tests de componentes: el setup NO limpia el DOM entre tests; cada archivo
@@ -514,4 +658,13 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   un fallo) y se borra al empezar la siguiente. En los specs, los Select de
   Radix se abren con `selectOption` de `e2e/helpers.ts`, que casa el rótulo
   del `<label>` de forma EXACTA (por subcadena, «Cuenta» casaba también con
-  la ayuda del campo Monto).
+  la ayuda del campo Monto). Seis flujos: cuenta nueva, registrar
+  gasto, deuda con plan, arqueo, contactos y mensualidad. Los specs importan
+  `test`/`expect` de `e2e/fixtures.ts`, NO de `@playwright/test`: su
+  `page.goto` espera además a que no quede ningún `<div hidden id="S:n">`
+  (contenido de Suspense que React aún no ha revelado). Justo tras cargar
+  pueden convivir un instante el nodo visible y su copia oculta: sin esa
+  espera, un `getByLabel` o `getByPlaceholder` nada más volver del `goto`
+  fallaba de forma intermitente por modo estricto («resolved to 2 elements»;
+  visto solo en el proyecto mobile, probablemente porque ahí el layout se
+  re-renderiza al hidratar por `useIsMobile`).

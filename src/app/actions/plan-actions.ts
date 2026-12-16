@@ -15,6 +15,9 @@ function revalidatePlanPaths(planId: string, debtId?: string | null) {
   revalidatePath("/deudas");
   revalidatePath("/mensualidades");
   revalidatePath(`/mensualidades/${planId}`);
+  // La lista de contactos resume las mensualidades y vencimientos de cada
+  // uno, y createPlan puede haber creado el contacto.
+  revalidatePath("/contactos");
   if (debtId) revalidatePath(`/deudas/${debtId}`);
 }
 

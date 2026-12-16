@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { FormError } from "@/components/ui/alert";
 import {
   Select,
   SelectContent,
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/select";
 import { setDebtAccount } from "@/app/actions/debt-actions";
 import { setPlanAccount } from "@/app/actions/plan-actions";
+import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
 
 interface AccountOption {
@@ -46,6 +48,17 @@ export function LinkedAccountEditor({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Tras guardar, el selector sigue deshabilitado hasta que el refresco trae
+  // la cuenta nueva por props: ahí se suelta. Se ajusta durante el render (y
+  // no en un efecto) para no pintar un fotograma con el valor viejo; de paso
+  // recoge un cambio de cuenta hecho desde otra pestaña.
+  const [syncedAccountId, setSyncedAccountId] = useState(currentAccountId);
+  if (syncedAccountId !== currentAccountId) {
+    setSyncedAccountId(currentAccountId);
+    setValue(currentAccountId ?? NO_ACCOUNT);
+    setSaving(false);
+  }
+
   if (accounts.length === 0) {
     return (
       <p className="text-xs text-muted">
@@ -60,15 +73,20 @@ export function LinkedAccountEditor({
     setSaving(true);
     setError(null);
     const accountId = next === NO_ACCOUNT ? null : next;
-    const result =
+    const result = await runAction<{ id: string }>(() =>
       kind === "debt"
-        ? await setDebtAccount({ debtId: targetId, accountId })
-        : await setPlanAccount({ planId: targetId, accountId });
-    setSaving(false);
+        ? setDebtAccount({ debtId: targetId, accountId })
+        : setPlanAccount({ planId: targetId, accountId })
+    );
     if (result.success) {
+      // `saving` sigue en true hasta que llegue el refresco (ver arriba): un
+      // segundo cambio a medias competiría con el primero.
       showToast(accountId ? "Cuenta vinculada" : "Cuenta desvinculada");
       router.refresh();
     } else {
+      // También ante un fallo de red (runAction): antes el selector se
+      // quedaba deshabilitado con una cuenta que no se había guardado.
+      setSaving(false);
       setValue(previous);
       setError(result.error);
     }
@@ -86,7 +104,7 @@ export function LinkedAccountEditor({
           <SelectTrigger
             variant="form"
             disabled={saving}
-            aria-label="Cuenta vinculada"
+            aria-label="Cuenta habitual"
             className="ml-auto max-w-64 min-w-0 flex-1"
           >
             <span className="truncate">
@@ -103,11 +121,7 @@ export function LinkedAccountEditor({
           </SelectContent>
         </Select>
       </div>
-      {error && (
-        <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-          {error}
-        </div>
-      )}
+      <FormError>{error}</FormError>
     </div>
   );
 }

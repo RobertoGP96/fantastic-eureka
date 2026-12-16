@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
+import { Coins } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
-import { Card } from "@/components/ui/card";
 import { requireSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { accountBalanceMinor } from "@/lib/balances";
@@ -49,10 +50,16 @@ export default async function ConteoCajaPage({
       />
       <PageBody>
         {denominations.length === 0 ? (
-          <Card dashed className="py-6 text-center text-sm text-muted">
-            La moneda {account.currency.code} no tiene denominaciones
-            configuradas (es saldo digital), así que no admite arqueo físico.
-          </Card>
+          // Una cuenta de efectivo nunca es de moneda digital (lo valida
+          // createAccount): aquí se llega cuando la moneda aún no tiene
+          // billetes ni monedas, o los tiene todos ocultos.
+          <EmptyState
+            icon={Coins}
+            title="Sin denominaciones activas"
+            description={`Añade o muestra billetes y monedas de ${account.currency.code} para poder arquear esta caja.`}
+            ctaLabel="Configurar denominaciones"
+            ctaHref={`/monedas/${account.currencyId}`}
+          />
         ) : (
           <CountForm
             account={{ id: account.id, name: account.name }}

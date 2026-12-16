@@ -2,6 +2,7 @@
 // texto del input y se convierten a unidades menores en la action (necesitan
 // los decimales de la moneda), por eso aquí solo se valida la forma.
 import { z } from "zod";
+import { MAX_WIDGETS } from "@/lib/dashboard-prefs";
 import {
   ACCOUNT_TYPES,
   CURRENCY_KINDS,
@@ -41,7 +42,10 @@ export const accountIconSchema = z.object({
 });
 
 // La forma se valida aquí; las claves/duplicados/configs los depura
-// normalizeDashboardPrefs y la propiedad de cuentas/monedas la action.
+// normalizeDashboardPrefs y la propiedad de cuentas, monedas, deudas y
+// mensualidades el servicio. OJO: z.object DESCARTA las claves que no estén
+// en esta lista, así que un campo nuevo de gadget tiene que añadirse aquí o
+// se pierde al guardar (desde la web y desde la app móvil).
 export const dashboardPrefsSchema = z.object({
   sections: z
     .array(
@@ -71,9 +75,17 @@ export const dashboardPrefsSchema = z.object({
         showIncome: z.boolean().optional(),
         showExpense: z.boolean().optional(),
         showNet: z.boolean().optional(),
+        debtDirection: z.string().max(20).optional(),
+        planKind: z.string().max(20).optional(),
+        // Cualquier número: normalizeDashboardPrefs deja solo 0, 3 o 5 (el
+        // resto pasa a 3), como promete el contrato móvil. Con un rango aquí,
+        // un valor fuera rechazaba las preferencias enteras.
+        rows: z.number().optional(),
+        debtId: idSchema.max(40).optional(),
+        planId: idSchema.max(40).optional(),
       })
     )
-    .max(12)
+    .max(MAX_WIDGETS)
     .default([]),
   accountIds: z.array(idSchema.max(40)).max(100).nullable().default(null),
 });
@@ -201,10 +213,33 @@ export const renameCategorySchema = z.object({
   name: z.string().trim().min(1, "El nombre es obligatorio").max(40),
 });
 
+// Teléfono y nota son opcionales y «vacío» significa SIN dato: "", ausente y
+// null valen lo mismo. El null se acepta porque el pull entrega así esas
+// columnas vacías y un cliente móvil puede devolver la fila tal cual.
 export const contactSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  phone: z.string().trim().max(30).optional(),
-  note: z.string().trim().max(200).optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, "El nombre es obligatorio")
+    .max(60, "El nombre admite hasta 60 caracteres"),
+  phone: z
+    .string()
+    .trim()
+    .max(30, "El teléfono admite hasta 30 caracteres")
+    .nullish(),
+  note: z
+    .string()
+    .trim()
+    .max(200, "La nota admite hasta 200 caracteres")
+    .nullish(),
+});
+
+export const updateContactSchema = contactSchema.extend({ id: idSchema });
+
+// Fusionar duplicados: lo de `sourceId` pasa a `targetId` y el origen se borra.
+export const mergeContactsSchema = z.object({
+  sourceId: idSchema,
+  targetId: idSchema,
 });
 
 export const createDebtSchema = z.object({
@@ -224,7 +259,10 @@ export const createDebtSchema = z.object({
 
 export const createPlanSchema = z.object({
   debtId: idSchema.optional(),
+  // Contacto opcional: uno existente (`contactId`) o uno nuevo por su nombre
+  // (`contactName`), igual que en createDebtSchema. Sin ninguno, sin contacto.
   contactId: idSchema.optional(),
+  contactName: z.string().trim().min(1).max(60).optional(),
   kind: z.enum(PLAN_KINDS),
   description: z.string().trim().min(1).max(120),
   currencyId: idSchema,

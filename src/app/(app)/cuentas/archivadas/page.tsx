@@ -4,7 +4,7 @@ import { ScreenHeader } from "@/components/screen-header";
 import { EmptyState } from "@/components/empty-state";
 import { requireSessionUser } from "@/lib/auth";
 import { listAccountsWithBalances } from "@/lib/balances";
-import { AccountCard } from "../account-card";
+import { AccountCard, AccountGrid } from "../account-card";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,11 @@ export default async function CuentasArchivadasPage() {
         // Sin archivadas, el vacío de abajo ya lo explica: no se repite.
         subtitle={
           accounts.length > 0
-            ? "Las cuentas archivadas conservan su historial y no aparecen al registrar movimientos. Entra al detalle para activarlas de nuevo."
+            ? `${accounts.length} ${
+                accounts.length === 1
+                  ? "cuenta archivada"
+                  : "cuentas archivadas"
+              }`
             : undefined
         }
         backHref="/cuentas"
@@ -35,13 +39,18 @@ export default async function CuentasArchivadasPage() {
             description="Cuando archives una cuenta desde su detalle, aparecerá aquí con su historial intacto."
           />
         ) : (
-          // grid-cols-1 explícito: la columna implícita (auto) crecía hasta
-          // el nombre más largo y la página desbordaba en móvil.
-          <div className="grid grid-cols-1 gap-3 @2xl/main:grid-cols-2 @4xl/main:grid-cols-3">
-            {accounts.map((account) => (
-              <AccountCard key={account.id} account={account} />
-            ))}
-          </div>
+          <>
+            {/* La explicación va en el cuerpo: el subtítulo es de una línea. */}
+            <p className="text-sm text-muted">
+              Conservan su historial y no aparecen al registrar movimientos.
+              Entra en una para activarla de nuevo.
+            </p>
+            <AccountGrid>
+              {accounts.map((account) => (
+                <AccountCard key={account.id} account={account} />
+              ))}
+            </AccountGrid>
+          </>
         )}
       </PageBody>
     </Page>

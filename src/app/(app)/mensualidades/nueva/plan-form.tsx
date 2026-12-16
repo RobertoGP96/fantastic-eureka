@@ -2,6 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  ContactField,
+  NO_CONTACT,
+  contactPayload,
+  isContactReady,
+  type ContactOption,
+} from "@/components/contact-field";
+import { FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
@@ -23,11 +31,6 @@ import {
   PLAN_KIND_LABELS,
 } from "@/lib/domain";
 
-interface ContactOption {
-  id: string;
-  name: string;
-}
-
 interface CurrencyOption {
   id: string;
   code: string;
@@ -39,7 +42,6 @@ interface AccountOption {
   currencyId: string;
 }
 
-const NO_CONTACT = "__none__";
 const NO_ACCOUNT = "__none_account__";
 
 // El paréntesis aclara desde qué lado se mira el plan.
@@ -56,16 +58,22 @@ export function PlanForm({
   contacts,
   currencies,
   accounts,
+  defaultContactId = null,
 }: {
   contacts: ContactOption[];
   currencies: CurrencyOption[];
   accounts: AccountOption[];
+  /** Contacto preseleccionado (se llega desde su detalle con ?contacto=). */
+  defaultContactId?: string | null;
 }) {
   const router = useRouter();
   const { showToast } = useUI();
   const [kind, setKind] = useState<string>("PAY");
   const [description, setDescription] = useState("");
-  const [contactId, setContactId] = useState(NO_CONTACT);
+  // El contacto es opcional (una suscripción no tiene persona detrás): sin
+  // preselección abre en «Sin contacto».
+  const [contactId, setContactId] = useState(defaultContactId ?? NO_CONTACT);
+  const [contactName, setContactName] = useState("");
   const [currencyId, setCurrencyId] = useState(currencies[0]?.id ?? "");
   const [accountId, setAccountId] = useState(NO_ACCOUNT);
   const [amount, setAmount] = useState("");
@@ -79,6 +87,8 @@ export function PlanForm({
   const currencyAccounts = accounts.filter(
     (account) => account.currencyId === currencyId
   );
+  // Una cuota única no se repite: la fecha de fin no pinta nada.
+  const recurring = frequency !== "ONCE";
 
   const changeCurrency = (value: string) => {
     setCurrencyId(value);
@@ -91,15 +101,17 @@ export function PlanForm({
     setError(null);
     const result = await runAction(() =>
       createPlan({
-      kind,
-      description,
-      contactId: contactId === NO_CONTACT ? undefined : contactId,
-      currencyId,
-      accountId: accountId === NO_ACCOUNT ? undefined : accountId,
-      amount,
-      frequency,
-      firstDueAt: new Date(`${firstDueAt}T12:00:00`),
-      endAt: endAt ? new Date(`${endAt}T12:00:00`) : undefined,
+        kind,
+        description,
+        ...contactPayload(contactId, contactName),
+        currencyId,
+        accountId: accountId === NO_ACCOUNT ? undefined : accountId,
+        amount,
+        frequency,
+        firstDueAt: new Date(`${firstDueAt}T12:00:00`),
+        // Si se eligió «Única» después de poner un fin, ese fin ya no vale.
+        endAt:
+          recurring && endAt ? new Date(`${endAt}T12:00:00`) : undefined,
       })
     );
     if (result.success) {
@@ -141,24 +153,15 @@ export function PlanForm({
         />
       </label>
 
-      <label className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium text-ink-soft">
-          Contacto (opcional)
-        </span>
-        <Select value={contactId} onValueChange={setContactId}>
-          <SelectTrigger variant="form" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NO_CONTACT}>Sin contacto</SelectItem>
-            {contacts.map((contact) => (
-              <SelectItem key={contact.id} value={contact.id}>
-                {contact.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </label>
+      <ContactField
+        label="Contacto (opcional)"
+        allowNone
+        contacts={contacts}
+        value={contactId}
+        onValueChange={setContactId}
+        newName={contactName}
+        onNewNameChange={setContactName}
+      />
 
       <div className="grid grid-cols-2 gap-3">
         <label className="flex flex-col gap-1.5">
@@ -199,7 +202,9 @@ export function PlanForm({
           </span>
           <Select value={accountId} onValueChange={setAccountId}>
             <SelectTrigger variant="form" className="w-full">
-              <SelectValue />
+              <span className="min-w-0 truncate">
+                <SelectValue />
+              </span>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={NO_ACCOUNT}>Sin cuenta</SelectItem>
@@ -216,7 +221,10 @@ export function PlanForm({
         </label>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-3">
+      {/* Frecuencia y primer vencimiento comparten fila cuando la columna de
+          contenido da para dos campos de fecha cómodos. Container query y no
+          `sm:`: con la barra lateral abierta el viewport miente. */}
+      <div className="grid grid-cols-1 gap-4 @md/main:grid-cols-2 @md/main:gap-3">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-ink-soft">
             Frecuencia
@@ -247,29 +255,33 @@ export function PlanForm({
         </label>
       </div>
 
-      <label className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium text-ink-soft">
-          Termina el (opcional)
-        </span>
-        <Input
-          type="date"
-          value={endAt}
-          min={firstDueAt}
-          onChange={(e) => setEndAt(e.target.value)}
-        />
-      </label>
-
-      {error && (
-        <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-          {error}
-        </div>
+      {recurring && (
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-ink-soft">
+            Termina el (opcional)
+          </span>
+          <Input
+            type="date"
+            value={endAt}
+            min={firstDueAt}
+            onChange={(e) => setEndAt(e.target.value)}
+          />
+        </label>
       )}
+
+      <FormError>{error}</FormError>
 
       <Button
         type="submit"
         size="lg"
         className="w-full"
-        disabled={saving || !description.trim() || !amount.trim() || !currencyId}
+        disabled={
+          saving ||
+          !description.trim() ||
+          !amount.trim() ||
+          !currencyId ||
+          !isContactReady(contactId, contactName)
+        }
       >
         {saving ? "Creando…" : "Crear mensualidad"}
       </Button>

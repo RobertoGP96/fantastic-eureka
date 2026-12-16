@@ -5,9 +5,11 @@ import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
 import { SectionHeader } from "@/components/section-header";
 import { EmptyState } from "@/components/empty-state";
+import { IconTile } from "@/components/icon-tile";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ListCard, ListRow } from "@/components/ui/list";
 import { requireSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { listAccountsWithBalances } from "@/lib/balances";
@@ -16,6 +18,8 @@ import { isCashLikeType } from "@/lib/domain";
 
 export const dynamic = "force-dynamic";
 
+// Día y hora SIN año: los arqueos recientes son de los últimos días. No es
+// fmtDateTime (que sí lo lleva).
 const DATE_FMT = new Intl.DateTimeFormat("es", {
   day: "2-digit",
   month: "short",
@@ -45,23 +49,28 @@ export default async function ConteoPage() {
   const mainSpan = hasCounts
     ? "min-w-0 @4xl/main:col-span-8"
     : "min-w-0 @4xl/main:col-span-12";
+  // grid-cols-1 explícito (pista minmax(0,1fr)) y min-w-0 en la tesela: con la
+  // pista implícita `auto`, un nombre largo ensanchaba la tesela más que la
+  // pantalla en vez de recortarse.
   const tileGrid = hasCounts
-    ? "grid gap-3 @2xl/main:grid-cols-2"
-    : "grid gap-3 @2xl/main:grid-cols-2 @4xl/main:grid-cols-3";
+    ? "grid grid-cols-1 gap-3 @2xl/main:grid-cols-2"
+    : "grid grid-cols-1 gap-3 @2xl/main:grid-cols-2 @4xl/main:grid-cols-3";
 
   return (
     <Page>
       <ScreenHeader
         title="Conteo de efectivo"
-        subtitle="Arqueo de cajas con denominaciones"
+        subtitle="Arquea tus cajas de efectivo"
         backHref="/mas"
         actions={
+          // Solo icono mientras la columna es estrecha: a 375 px el rótulo
+          // no cabía junto al título y el botón bajaba a su propia línea.
           <Link
             href="/calculadora"
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             <Calculator className="size-3.5" />
-            Calculadora
+            <span className="sr-only @xl/main:not-sr-only">Calculadora</span>
           </Link>
         }
       />
@@ -80,35 +89,33 @@ export default async function ConteoPage() {
             </div>
           ) : (
             <section className={mainSpan}>
-              <SectionHeader title="Elige la caja a contar" />
+              <SectionHeader title="Elige la caja a arquear" />
               <div className={tileGrid}>
-                {cashAccounts.map((account) => {
-                  const Icon = getAccountIcon(account.icon, account.type);
-                  return (
-                    // Cada caja es UN solo enlace con el nombre y el saldo
-                    // teórico en una sola frase: los tests E2E la localizan
-                    // por el nombre y leen «Saldo teórico: …» dentro.
-                    <Card key={account.id} asChild interactive>
-                      <Link
-                        href={`/conteo/${account.id}`}
-                        className="flex items-center gap-3"
-                      >
-                        <span className="flex size-10 flex-none items-center justify-center rounded-xl bg-chip text-brand-ink">
-                          <Icon className="size-5" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-semibold text-heading">
-                            {account.name}
-                          </div>
-                          <div className="money truncate text-xs text-muted">
-                            {`Saldo teórico: ${fmtMinor(account.balanceMinor, account.currency)}`}
-                          </div>
+                {cashAccounts.map((account) => (
+                  // Cada caja es UN solo enlace con el nombre y el saldo
+                  // teórico en una sola frase: los tests E2E la localizan
+                  // por el nombre y leen «Saldo teórico: …» dentro.
+                  <Card key={account.id} asChild interactive>
+                    <Link
+                      href={`/conteo/${account.id}`}
+                      className="flex min-w-0 items-center gap-3"
+                    >
+                      <IconTile
+                        icon={getAccountIcon(account.icon, account.type)}
+                        size="md"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-semibold text-heading">
+                          {account.name}
                         </div>
-                        <ChevronRight className="size-4 flex-none text-muted" />
-                      </Link>
-                    </Card>
-                  );
-                })}
+                        <div className="money truncate text-xs text-muted">
+                          {`Saldo teórico: ${fmtMinor(account.balanceMinor, account.currency)}`}
+                        </div>
+                      </div>
+                      <ChevronRight className="size-4 flex-none text-muted" />
+                    </Link>
+                  </Card>
+                ))}
               </div>
             </section>
           )}
@@ -119,21 +126,15 @@ export default async function ConteoPage() {
               {/* OJO, estructura fijada por el test de arqueo: fila > columna
                   de texto > título cuyo texto COMPLETO es «{caja} · {monto}»
                   (sin spans intermedios), con la insignia en la misma fila.
-                  Las filas NO son enlaces: en la página solo puede haber un
-                  enlace que contenga el nombre de la caja (su tarjeta). */}
-              <Card
-                padding="none"
-                className="divide-y divide-line-2 overflow-hidden"
-              >
+                  Las filas NO son enlaces (ListRow sin href): en la página
+                  solo puede haber un enlace que contenga el nombre de la
+                  caja (su tarjeta). */}
+              <ListCard>
                 {counts.map((count) => (
-                  <div
-                    key={count.id}
-                    className="flex items-center gap-3 px-4 py-3"
-                  >
+                  <ListRow key={count.id}>
                     <div className="min-w-0 flex-1">
                       <div className="money text-sm font-medium break-words text-heading">
-                        {count.account.name} ·{" "}
-                        {fmtMinor(count.totalMinor, count.account.currency)}
+                        {`${count.account.name} · ${fmtMinor(count.totalMinor, count.account.currency)}`}
                       </div>
                       <div className="text-xs text-muted">
                         {DATE_FMT.format(count.countedAt)}
@@ -154,9 +155,9 @@ export default async function ConteoPage() {
                         )}
                       </Badge>
                     )}
-                  </div>
+                  </ListRow>
                 ))}
-              </Card>
+              </ListCard>
             </section>
           )}
         </div>

@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { SectionHeader } from "@/components/section-header";
+import { FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/segmented";
 import { setCurrencyKind } from "@/app/actions/currency-actions";
 import { type CurrencyKind } from "@/lib/domain";
+import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
 
 // Rótulos cortos para el control segmentado (CURRENCY_KIND_LABELS trae
@@ -35,79 +38,81 @@ export function CurrencyKindEditor({
 }) {
   const router = useRouter();
   const { showToast } = useUI();
-  const [confirming, setConfirming] = useState(false);
+  const [pendingKind, setPendingKind] = useState<CurrencyKind | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, startRefresh] = useTransition();
+  const busy = saving || refreshing;
 
-  const isDigital = kind === "DIGITAL";
-  const currentKind: CurrencyKind = isDigital ? "DIGITAL" : "CASH";
-  const nextKind: CurrencyKind = isDigital ? "CASH" : "DIGITAL";
-  // Mientras se confirma, el control muestra la opción pendiente.
-  const shownKind = confirming ? nextKind : currentKind;
+  const currentKind: CurrencyKind = kind === "DIGITAL" ? "DIGITAL" : "CASH";
+  // Derivado de la prop: tras guardar, `pendingKind` se queda puesto y la
+  // confirmación se cierra sola cuando el refresco trae la clasificación
+  // nueva (sin el parpadeo de volver un instante a la anterior).
+  const confirming = pendingKind !== null && pendingKind !== currentKind;
+  const shownKind = confirming ? pendingKind : currentKind;
 
   const apply = async () => {
+    if (!confirming) return;
     setSaving(true);
     setError(null);
-    const result = await setCurrencyKind({ id: currencyId, kind: nextKind });
+    const result = await runAction(() =>
+      setCurrencyKind({ id: currencyId, kind: pendingKind })
+    );
     setSaving(false);
-    setConfirming(false);
     if (result.success) {
       showToast(
-        nextKind === "DIGITAL"
+        pendingKind === "DIGITAL"
           ? "Moneda marcada como digital"
           : "Moneda marcada como efectivo"
       );
-      router.refresh();
+      startRefresh(() => router.refresh());
     } else {
+      setPendingKind(null);
       setError(result.error);
     }
   };
 
   return (
-    <Card asChild>
-      <section className="flex flex-col gap-3">
-        <CardTitle>Clasificación</CardTitle>
+    <section className="min-w-0">
+      <SectionHeader title="Clasificación" />
+      <Card className="flex flex-col gap-3">
         <div className="flex flex-col gap-1.5">
           <Segmented
             layout="fill"
             ariaLabel="Clasificación de la moneda"
             options={KIND_OPTIONS.map((option) => ({
               ...option,
-              disabled: saving,
+              disabled: busy,
             }))}
             value={shownKind}
             onValueChange={(value) => {
               setError(null);
-              setConfirming(value !== currentKind);
+              setPendingKind(value);
             }}
           />
           <p className="text-xs text-muted">{KIND_HELP[shownKind]}</p>
         </div>
         {confirming && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => void apply()} disabled={saving}>
-              {saving
+            <Button size="sm" onClick={() => void apply()} disabled={busy}>
+              {busy
                 ? "Guardando…"
-                : nextKind === "DIGITAL"
+                : pendingKind === "DIGITAL"
                   ? "Convertir a digital"
                   : "Convertir a efectivo"}
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              disabled={saving}
-              onClick={() => setConfirming(false)}
+              disabled={busy}
+              onClick={() => setPendingKind(null)}
             >
               Cancelar
             </Button>
           </div>
         )}
-        {error && (
-          <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-            {error}
-          </div>
-        )}
-      </section>
-    </Card>
+        <FormError>{error}</FormError>
+      </Card>
+    </section>
   );
 }

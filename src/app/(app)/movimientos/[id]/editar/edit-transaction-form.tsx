@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Alert, FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -197,7 +198,7 @@ export function EditTransactionForm({
     >
       {/* El tipo y las cuentas ya van en el subtítulo de la pantalla (los
           pone la página); aquí quedan solo los avisos. */}
-      <div className="flex flex-col gap-1 rounded-xl bg-subtle px-3.5 py-2.5 text-xs text-muted">
+      <Alert tone="neutral" className="flex flex-col gap-1 text-xs">
         <p>
           El tipo y las cuentas no se cambian: si te equivocaste de cuenta,
           elimina el movimiento y regístralo de nuevo.
@@ -208,7 +209,7 @@ export function EditTransactionForm({
             actualiza también el pendiente de la deuda.
           </p>
         )}
-      </div>
+      </Alert>
 
       {/* Los desgloses van ANTES del monto que rellenan */}
       {originDenoms.length > 0 && (
@@ -310,7 +311,8 @@ export function EditTransactionForm({
         </label>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-3">
+      {/* Dos columnas según el ancho de la TARJETA (@md), no del viewport. */}
+      <div className="grid grid-cols-1 gap-4 @md:grid-cols-2 @md:gap-3">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-ink-soft">
             Fecha
@@ -336,11 +338,7 @@ export function EditTransactionForm({
         </label>
       </div>
 
-      {error && (
-        <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-          {error}
-        </div>
-      )}
+      <FormError>{error}</FormError>
 
       <Button
         type="submit"

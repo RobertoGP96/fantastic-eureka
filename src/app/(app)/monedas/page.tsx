@@ -13,7 +13,8 @@ export default async function MonedasPage() {
   const user = await requireSessionUser();
   const currencies = await prisma.currency.findMany({
     where: { userId: user.id },
-    orderBy: [{ isBase: "desc" }, { code: "asc" }],
+    // La base primero y las ocultas al final, como en Categorías.
+    orderBy: [{ isBase: "desc" }, { active: "desc" }, { code: "asc" }],
     include: {
       _count: { select: { accounts: true, denominations: true } },
     },
@@ -36,7 +37,7 @@ export default async function MonedasPage() {
     <Page>
       <ScreenHeader
         title="Monedas"
-        subtitle="Divisas del sistema y sus denominaciones"
+        subtitle="Tus divisas y denominaciones"
         backHref="/mas"
         actions={
           <Link

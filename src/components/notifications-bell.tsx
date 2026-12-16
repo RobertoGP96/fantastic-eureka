@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, HandCoins } from "lucide-react";
+import { Bell } from "lucide-react";
+import { IconTile, planIcon, planTone } from "@/components/icon-tile";
+import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,7 +12,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import type { DueTone } from "@/lib/plans-core";
 
+// Aviso ya resuelto en el servidor (toInstallmentNotices): este componente es
+// cliente y calcular aquí «Vence hoy» dependería de la zona del navegador.
 export interface InstallmentNotice {
   id: string;
   href: string;
@@ -18,6 +23,10 @@ export interface InstallmentNotice {
   subtitle: string;
   amountText: string;
   dueText: string;
+  /** Tipo del plan (COLLECT | PAY): decide la flecha y el color de la fila. */
+  kind: string;
+  /** Urgencia en tres niveles, la misma del badge de las listas. */
+  dueTone: DueTone;
   overdue: boolean;
 }
 
@@ -28,7 +37,7 @@ const TRIGGER_CLASS =
 export function NotificationsBellFallback() {
   return (
     <span aria-hidden="true" className={TRIGGER_CLASS}>
-      <Bell className="h-[18px] w-[18px] opacity-50" />
+      <Bell className="size-[18px] opacity-50" />
     </span>
   );
 }
@@ -45,11 +54,13 @@ export function NotificationsBell({ items }: { items: InstallmentNotice[] }) {
           aria-label={
             items.length === 0
               ? "Notificaciones"
-              : `Notificaciones: ${items.length} mensualidades por vencer`
+              : `Notificaciones: ${items.length} ${
+                  items.length === 1 ? "mensualidad" : "mensualidades"
+                } por vencer`
           }
           className={TRIGGER_CLASS}
         >
-          <Bell className="h-[18px] w-[18px]" />
+          <Bell className="size-[18px]" />
           {items.length > 0 && (
             // Vencidas en rojo; por vencer en ámbar con tinta oscura (el
             // blanco sobre dorado no llegaba a 4,5:1).
@@ -68,7 +79,7 @@ export function NotificationsBell({ items }: { items: InstallmentNotice[] }) {
       <DropdownMenuContent
         align="end"
         sideOffset={8}
-        className="max-h-[70vh] w-[300px] overflow-y-auto rounded-xl border-line"
+        className="max-h-[70vh] w-[300px] overflow-y-auto"
       >
         <DropdownMenuLabel className="text-sm font-semibold text-heading">
           Mensualidades por vencer
@@ -82,28 +93,27 @@ export function NotificationsBell({ items }: { items: InstallmentNotice[] }) {
           items.map((item) => (
             <DropdownMenuItem key={item.id} asChild>
               <Link href={item.href} className="items-start gap-2.5 py-2">
-                <span
-                  className={`mt-0.5 flex h-8 w-8 flex-none items-center justify-center rounded-lg ${
-                    item.overdue
-                      ? "bg-danger-bg text-danger"
-                      : "bg-chip text-brand-ink"
-                  }`}
-                >
-                  <HandCoins className="h-4 w-4" />
-                </span>
+                {/* El ítem del menú pinta en gris todo svg sin clase de
+                    color: el `!` le devuelve al icono el tono de su tesela. */}
+                <IconTile
+                  icon={planIcon(item.kind)}
+                  tone={planTone(item.kind, { overdue: item.overdue })}
+                  className="mt-0.5 [&_svg]:text-current!"
+                />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-semibold text-heading">
+                  <span className="truncate text-sm font-medium text-heading">
                     {item.title}
                   </span>
-                  <span className="truncate text-[11px] text-muted">
+                  {/* font-normal: el ítem del menú viene en font-medium y esta
+                      línea es secundaria, como el subtítulo de las listas. */}
+                  <span className="truncate text-xs font-normal text-muted">
                     {item.subtitle}
                   </span>
-                  <span
-                    className={`text-[11px] font-semibold ${
-                      item.overdue ? "text-danger" : "text-ink-soft"
-                    }`}
-                  >
-                    {item.amountText} · {item.dueText}
+                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="money text-xs font-semibold text-heading">
+                      {item.amountText}
+                    </span>
+                    <Badge variant={item.dueTone}>{item.dueText}</Badge>
                   </span>
                 </span>
               </Link>
@@ -112,11 +122,12 @@ export function NotificationsBell({ items }: { items: InstallmentNotice[] }) {
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
+          {/* El menú va de mensualidades por vencer: su «ver todo» también. */}
           <Link
-            href="/deudas"
+            href="/mensualidades"
             className="justify-center text-xs font-semibold text-brand-ink"
           >
-            Ver todas las deudas
+            Ver mensualidades
           </Link>
         </DropdownMenuItem>
       </DropdownMenuContent>

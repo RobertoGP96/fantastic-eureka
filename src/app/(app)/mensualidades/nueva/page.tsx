@@ -7,8 +7,13 @@ import { PlanForm } from "./plan-form";
 
 export const dynamic = "force-dynamic";
 
-export default async function NuevaMensualidadPage() {
+export default async function NuevaMensualidadPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ contacto?: string | string[] }>;
+}) {
   const user = await requireSessionUser();
+  const { contacto } = await searchParams;
   const [contacts, currencies, accounts] = await Promise.all([
     prisma.contact.findMany({
       where: { userId: user.id },
@@ -27,12 +32,21 @@ export default async function NuevaMensualidadPage() {
     }),
   ]);
 
+  // ?contacto=<id> llega desde el detalle de un contacto («+ Nueva
+  // mensualidad»). Solo vale si es uno de SUS contactos: un id ajeno o
+  // borrado se ignora y el formulario abre en «Sin contacto».
+  const preselected =
+    contacts.find((contact) => contact.id === contacto) ?? null;
+
   return (
     <Page width="form">
       <ScreenHeader
         title="Nueva mensualidad"
         subtitle="Renta, suscripciones y cuotas fijas"
-        backHref="/mensualidades"
+        // Quien vino desde un contacto vuelve a él, no a la lista.
+        backHref={
+          preselected ? `/contactos/${preselected.id}` : "/mensualidades"
+        }
       />
       <PageBody>
         <Card>
@@ -40,6 +54,7 @@ export default async function NuevaMensualidadPage() {
             contacts={contacts}
             currencies={currencies}
             accounts={accounts}
+            defaultContactId={preselected?.id ?? null}
           />
         </Card>
       </PageBody>

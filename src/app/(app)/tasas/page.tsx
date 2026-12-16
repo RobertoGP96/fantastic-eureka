@@ -1,25 +1,24 @@
 import Link from "next/link";
-import { ArrowRight, Coins } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, Coins } from "lucide-react";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
 import { SectionHeader } from "@/components/section-header";
+import { EmptyState } from "@/components/empty-state";
 import { RateSparkline } from "@/components/rate-sparkline";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ListCard, ListRow } from "@/components/ui/list";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
 import { pairRateSeries } from "@/lib/rates";
-import { fmtRate } from "@/lib/format";
+import { fmtDate, fmtRate } from "@/lib/format";
 import { RateForm } from "./rate-form";
 import { Converter } from "./converter";
 
 export const dynamic = "force-dynamic";
 
-const DATE_FMT = new Intl.DateTimeFormat("es", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-});
+// Filas del historial plano (entre todos los pares).
+const HISTORY_ROWS = 15;
 
 export default async function TasasPage() {
   const user = await requireSessionUser();
@@ -33,57 +32,58 @@ export default async function TasasPage() {
 
   const activeCurrencies = currencies.filter((c) => c.active);
   const base = activeCurrencies.find((c) => c.isBase);
-  const codeById = new Map(currencies.map((c) => [c.id, c.code]));
-  const activeIds = new Set(activeCurrencies.map((c) => c.id));
+  const codeById = new Map(activeCurrencies.map((c) => [c.id, c.code]));
 
-  // Pares vigentes (solo entre monedas activas) con su tendencia reciente,
-  // ordenados por fecha.
-  const currentPairs = [...series.entries()]
-    .map(([key, points]) => {
-      const [fromId, toId] = key.split("→");
-      const latest = points[points.length - 1];
+  // Pares entre monedas ACTIVAS con todos sus registros en orden cronológico:
+  // de aquí salen las teselas y el historial (una moneda oculta desaparece de
+  // los dos a la vez).
+  const pairs = [...series.entries()].flatMap(([key, points]) => {
+    const [fromId, toId] = key.split("→");
+    const fromCode = codeById.get(fromId);
+    const toCode = codeById.get(toId);
+    if (!fromCode || !toCode) return [];
+    return [{ key, fromCode, toCode, points }];
+  });
+
+  // Pares vigentes con su tendencia reciente, del actualizado más reciente al
+  // más antiguo.
+  const currentPairs = pairs
+    .map((pair) => {
+      const latest = pair.points[pair.points.length - 1];
       return {
-        key,
-        fromId,
-        toId,
-        fromCode: codeById.get(fromId),
-        toCode: codeById.get(toId),
+        key: pair.key,
+        fromCode: pair.fromCode,
+        toCode: pair.toCode,
         rateScaled: latest.rateScaled,
         effectiveAt: latest.effectiveAt,
         // Últimos 12 puntos para el sparkline de la tarjeta.
-        trend: points.slice(-12).map((p) => p.rateScaled),
+        trend: pair.points.slice(-12).map((p) => p.rateScaled),
       };
     })
-    .filter(
-      (p) =>
-        p.fromCode &&
-        p.toCode &&
-        activeIds.has(p.fromId) &&
-        activeIds.has(p.toId)
-    )
     .sort((a, b) => b.effectiveAt.getTime() - a.effectiveAt.getTime());
 
+  // Al conversor le basta la última tasa de cada par.
   const converterPairs = [...series.entries()].map(([key, points]) => {
     const [fromId, toId] = key.split("→");
     return { fromId, toId, rateScaled: points[points.length - 1].rateScaled };
   });
 
-  // Últimos registros entre todos los pares (histórico plano).
-  const history = [...series.entries()]
-    .flatMap(([key, points]) => {
-      const [fromId, toId] = key.split("→");
-      const fromCode = codeById.get(fromId);
-      const toCode = codeById.get(toId);
-      if (!fromCode || !toCode) return [];
-      return points.map((p) => ({
-        fromCode,
-        toCode,
+  const allRecords = pairs
+    .flatMap((pair) =>
+      pair.points.map((p) => ({
+        fromCode: pair.fromCode,
+        toCode: pair.toCode,
         rateScaled: p.rateScaled,
         effectiveAt: p.effectiveAt,
-      }));
-    })
-    .sort((a, b) => b.effectiveAt.getTime() - a.effectiveAt.getTime())
-    .slice(0, 15);
+      }))
+    )
+    .sort((a, b) => b.effectiveAt.getTime() - a.effectiveAt.getTime());
+  const history = allRecords.slice(0, HISTORY_ROWS);
+
+  const formCurrencies = activeCurrencies.map((c) => ({
+    id: c.id,
+    code: c.code,
+  }));
 
   return (
     <Page>
@@ -103,99 +103,81 @@ export default async function TasasPage() {
       />
 
       <PageBody>
-        <div className="grid gap-5 @4xl/main:grid-cols-12">
-          <div className="flex min-w-0 flex-col gap-5 @4xl/main:col-span-8">
-            <section>
-              <SectionHeader
-                title="Pares vigentes"
-                description={
-                  currentPairs.length > 0
-                    ? "Toca un par para ver su evolución en detalle."
-                    : undefined
-                }
+        {/* Tres hijos en orden de lectura: pares → herramientas → historial.
+            En móvil se apilan tal cual (primero el contenido, sin `order-*`);
+            en escritorio las herramientas pasan a la columna derecha
+            ocupando las dos filas. `grid-rows-[auto_1fr]`: lo que la columna
+            derecha tenga de más alto se lo queda la fila del historial, no un
+            hueco entre los pares y él. */}
+        <div className="grid gap-5 @4xl/main:grid-cols-12 @4xl/main:grid-rows-[auto_1fr]">
+          <section className="min-w-0 @4xl/main:col-span-8">
+            {/* Las cabeceras de las dos columnas llevan descripción: así sus
+                primeras tarjetas arrancan a la misma altura. */}
+            <SectionHeader
+              title="Pares vigentes"
+              description={
+                currentPairs.length > 0
+                  ? "Toca un par para ver su evolución."
+                  : "La última tasa registrada de cada par."
+              }
+            />
+            {currentPairs.length === 0 ? (
+              <EmptyState
+                compact
+                icon={ArrowRightLeft}
+                title="Sin tasas todavía"
+                description="Registra la primera en «Registrar tasa»; el par inverso se calcula solo."
               />
-              {currentPairs.length === 0 ? (
-                <Card dashed className="py-6 text-center text-sm text-muted">
-                  Sin tasas registradas todavía. Registra la primera en
-                  «Registrar tasa» — el par inverso se resuelve solo.
-                </Card>
-              ) : (
-                <div className="grid grid-cols-1 gap-3 @2xl/main:grid-cols-2">
-                  {currentPairs.map((pair) => (
-                    // Cada par es UN solo enlace a su detalle.
-                    <Card key={pair.key} asChild interactive>
-                      <Link
-                        href={`/tasas/${pair.fromCode}/${pair.toCode}`}
-                        className="flex items-center gap-3"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1 text-xs font-medium text-muted">
-                            {pair.fromCode}
-                            <ArrowRight className="size-3" />
-                            {pair.toCode}
-                          </div>
-                          <div className="money mt-1 text-[15px] font-semibold text-heading">
-                            1 {pair.fromCode} = {fmtRate(pair.rateScaled)}{" "}
-                            {pair.toCode}
-                          </div>
-                          <div className="mt-0.5 text-xs text-muted">
-                            {DATE_FMT.format(pair.effectiveAt)}
-                          </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 @2xl/main:grid-cols-2">
+                {currentPairs.map((pair) => (
+                  // Cada par es UN solo enlace a su detalle.
+                  <Card key={pair.key} asChild interactive>
+                    <Link
+                      href={`/tasas/${pair.fromCode}/${pair.toCode}`}
+                      className="flex items-center gap-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1 text-xs font-medium text-muted">
+                          {pair.fromCode}
+                          <ArrowRight className="size-3" />
+                          {pair.toCode}
                         </div>
-                        <RateSparkline values={pair.trend} />
-                      </Link>
-                    </Card>
-                  ))}
-                </div>
-              )}
+                        <div className="money mt-1 text-[15px] font-semibold break-words text-heading">
+                          1 {pair.fromCode} = {fmtRate(pair.rateScaled)}{" "}
+                          {pair.toCode}
+                        </div>
+                        <div className="mt-0.5 text-xs text-muted">
+                          {fmtDate(pair.effectiveAt)}
+                        </div>
+                      </div>
+                      <RateSparkline values={pair.trend} />
+                    </Link>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Herramientas. En anchos intermedios sus dos tarjetas se ponen
+              lado a lado. */}
+          <div className="grid min-w-0 content-start gap-5 @2xl/main:grid-cols-2 @4xl/main:col-span-4 @4xl/main:row-span-2 @4xl/main:grid-cols-1">
+            <section className="min-w-0">
+              <SectionHeader
+                title="Registrar tasa"
+                description="Queda como la vigente del par."
+              />
+              <Card>
+                <RateForm currencies={formCurrencies} />
+              </Card>
             </section>
 
-            {history.length > 0 && (
-              <section>
-                <SectionHeader title="Histórico" />
-                <Card
-                  padding="none"
-                  className="divide-y divide-line-2 overflow-hidden"
-                >
-                  {history.map((rate, i) => (
-                    <div
-                      key={`${rate.fromCode}-${rate.toCode}-${rate.effectiveAt.getTime()}-${i}`}
-                      className="flex items-center justify-between gap-3 px-4 py-3"
-                    >
-                      <span className="money min-w-0 text-sm font-medium text-heading">
-                        1 {rate.fromCode} = {fmtRate(rate.rateScaled)}{" "}
-                        {rate.toCode}
-                      </span>
-                      <span className="flex-none text-xs text-muted">
-                        {DATE_FMT.format(rate.effectiveAt)}
-                      </span>
-                    </div>
-                  ))}
-                </Card>
-              </section>
-            )}
-          </div>
-
-          {/* Columna lateral: va después en el DOM (derecha en escritorio) y
-              `order-first` la sube en móvil, donde lo habitual es registrar o
-              convertir antes de consultar. En anchos intermedios sus dos
-              tarjetas se ponen lado a lado. */}
-          <div className="order-first grid min-w-0 content-start gap-5 @2xl/main:grid-cols-2 @4xl/main:order-none @4xl/main:col-span-4 @4xl/main:grid-cols-1">
-            <Card asChild>
-              <section>
-                <SectionHeader size="sm" title="Registrar tasa" />
-                <RateForm
-                  currencies={activeCurrencies.map((c) => ({
-                    id: c.id,
-                    code: c.code,
-                  }))}
-                />
-              </section>
-            </Card>
-
-            <Card asChild>
-              <section>
-                <SectionHeader size="sm" title="Conversor rápido" />
+            <section className="min-w-0">
+              <SectionHeader
+                title="Conversor rápido"
+                description="Usa la última tasa de cada par."
+              />
+              <Card>
                 <Converter
                   currencies={activeCurrencies.map((c) => ({
                     id: c.id,
@@ -205,9 +187,40 @@ export default async function TasasPage() {
                   pairs={converterPairs}
                   baseId={base?.id ?? null}
                 />
-              </section>
-            </Card>
+              </Card>
+            </section>
           </div>
+
+          {history.length > 0 && (
+            <section className="min-w-0 @4xl/main:col-span-8">
+              <SectionHeader
+                title="Historial"
+                action={
+                  allRecords.length > HISTORY_ROWS ? (
+                    <span className="flex-none text-xs text-muted">
+                      Últimos {HISTORY_ROWS}
+                    </span>
+                  ) : undefined
+                }
+              />
+              <ListCard>
+                {history.map((rate, i) => (
+                  <ListRow
+                    key={`${rate.fromCode}-${rate.toCode}-${rate.effectiveAt.getTime()}-${i}`}
+                    className="justify-between"
+                  >
+                    <span className="money min-w-0 text-sm font-medium break-words text-heading">
+                      1 {rate.fromCode} = {fmtRate(rate.rateScaled)}{" "}
+                      {rate.toCode}
+                    </span>
+                    <span className="flex-none text-xs text-muted">
+                      {fmtDate(rate.effectiveAt)}
+                    </span>
+                  </ListRow>
+                ))}
+              </ListCard>
+            </section>
+          )}
         </div>
       </PageBody>
     </Page>

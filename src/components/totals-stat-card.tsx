@@ -8,9 +8,9 @@ export interface CurrencyTotal {
 
 /**
  * KPI de un total repartido en varias monedas (pendiente de las deudas,
- * compromiso de las mensualidades). No hay conversión entre ellas, así que no
- * se suman: la primera es la cifra y las demás van debajo, una por línea.
- * Sin totales no pinta nada. Lo comparten /deudas y /mensualidades.
+ * compromiso de las mensualidades, saldo con un contacto). No hay conversión
+ * entre ellas, así que no se suman: la primera es la cifra y las demás van
+ * debajo, una por línea. Sin totales no pinta nada.
  */
 export function TotalsStatCard({
   label,

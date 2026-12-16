@@ -13,15 +13,40 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { logoutUser } from "@/app/actions/auth-actions";
+import { initials as nameInitials } from "@/lib/initials";
+import { runAction } from "@/lib/run-action";
+import { useUI } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
-/** Iniciales para el avatar: nombre + apellido, o las dos primeras letras. */
+/**
+ * Iniciales del USUARIO para su avatar (este menú y el bloque de usuario de
+ * la barra lateral, que lo importa de aquí). La regla vive en
+ * `@/lib/initials`; aquí solo cambia el relleno: sin nombre, «U» de usuario
+ * en vez del «?» de los contactos.
+ */
 export function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? "";
-  const second =
-    parts.length > 1 ? parts[parts.length - 1][0] : (parts[0]?.[1] ?? "");
-  return (first + second).toUpperCase() || "U";
+  return nameInitials(name, "U");
+}
+
+/**
+ * «Cerrar sesión» de los menús de usuario (este y el del bloque de usuario de
+ * la barra lateral). Pasa por runAction y solo navega si el cierre salió
+ * bien: antes, sin red la promesa se rechazaba sin que nadie la recogiera, y
+ * si el servidor fallaba se iba igualmente a /auth/login con la sesión viva.
+ */
+export function useLogout(): () => Promise<void> {
+  const router = useRouter();
+  const { showToast } = useUI();
+
+  return async () => {
+    const result = await runAction(() => logoutUser());
+    if (result.success) {
+      router.push("/auth/login");
+      router.refresh();
+    } else {
+      showToast(result.error);
+    }
+  };
 }
 
 /** Avatar con menú de usuario (cabecera de Inicio en móvil). */
@@ -34,13 +59,7 @@ export function UserMenu({
   userEmail: string;
   className?: string;
 }) {
-  const router = useRouter();
-
-  const logout = async () => {
-    await logoutUser();
-    router.push("/auth/login");
-    router.refresh();
-  };
+  const logout = useLogout();
 
   return (
     <DropdownMenu>
@@ -58,11 +77,7 @@ export function UserMenu({
           </Avatar>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        sideOffset={8}
-        className="min-w-52 rounded-xl border-line"
-      >
+      <DropdownMenuContent align="end" sideOffset={8} className="min-w-52">
         <DropdownMenuLabel>
           <div className="flex min-w-0 flex-col">
             <span className="truncate text-sm font-semibold text-heading">

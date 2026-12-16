@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { updateProfile } from "@/app/actions/profile-actions";
+import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
 
 export function ProfileForm({
@@ -26,7 +28,9 @@ export function ProfileForm({
   const submit = async () => {
     setSaving(true);
     setError(null);
-    const result = await updateProfile({ name, email });
+    const result = await runAction(() => updateProfile({ name, email }));
+    // La pantalla no navega: tras guardar, `dirty` vuelve a false con el
+    // refresco y el botón queda deshabilitado por eso.
     setSaving(false);
     if (result.success) {
       showToast("Perfil actualizado");
@@ -70,11 +74,7 @@ export function ProfileForm({
         />
       </label>
 
-      {error && (
-        <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-          {error}
-        </div>
-      )}
+      <FormError>{error}</FormError>
 
       <Button
         type="submit"

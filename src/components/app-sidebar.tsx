@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   ArrowRightLeft,
   Banknote,
@@ -15,6 +15,7 @@ import {
   LogOut,
   Tags,
   UserRound,
+  Users,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -39,9 +40,8 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
-import { logoutUser } from "@/app/actions/auth-actions";
 import { BrandMark } from "@/components/brand-mark";
-import { initials } from "@/components/user-menu";
+import { initials, useLogout } from "@/components/user-menu";
 import { APP_NAME } from "@/lib/config";
 
 interface NavItem {
@@ -92,6 +92,12 @@ const GROUPS: NavGroup[] = [
         icon: CalendarClock,
         label: "Mensualidades",
         isActive: (p) => p.startsWith("/mensualidades"),
+      },
+      {
+        href: "/contactos",
+        icon: Users,
+        label: "Contactos",
+        isActive: (p) => p.startsWith("/contactos"),
       },
     ],
   },
@@ -150,13 +156,9 @@ export function AppSidebar({
   userEmail: string;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
-
-  const logout = async () => {
-    await logoutUser();
-    router.push("/auth/login");
-    router.refresh();
-  };
+  // Mismo cierre de sesión que el menú de usuario del móvil (runAction + aviso
+  // si falla).
+  const logout = useLogout();
 
   return (
     // border-r-0!: sobre fondo oscuro el borde por defecto dejaba una raya
@@ -246,7 +248,7 @@ export function AppSidebar({
                 side="right"
                 align="end"
                 sideOffset={8}
-                className="min-w-52 rounded-xl border-line"
+                className="min-w-52"
               >
                 <DropdownMenuLabel>
                   <div className="flex min-w-0 flex-col">

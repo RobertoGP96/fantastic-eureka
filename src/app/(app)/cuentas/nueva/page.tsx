@@ -30,7 +30,9 @@ export default async function NuevaCuentaPage() {
         backHref="/cuentas"
       />
       <PageBody>
-        <Card>
+        {/* @container: las rejillas del formulario se adaptan al ancho de
+            esta tarjeta. */}
+        <Card className="@container">
           <AccountForm currencies={currencies} groups={groups} />
         </Card>
       </PageBody>

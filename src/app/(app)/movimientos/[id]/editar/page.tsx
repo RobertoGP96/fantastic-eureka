@@ -137,7 +137,9 @@ export default async function EditarMovimientoPage({
         backHref={`/movimientos/${id}`}
       />
       <PageBody>
-        <Card>
+        {/* @container: las rejillas del formulario y el desglose de
+            denominaciones se adaptan al ancho de esta tarjeta. */}
+        <Card className="@container">
           <EditTransactionForm
             tx={{
               id: tx.id,

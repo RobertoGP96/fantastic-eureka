@@ -1,40 +1,100 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarClock, ChevronRight } from "lucide-react";
+import {
+  CalendarCheck,
+  Check,
+  ChevronRight,
+  Plus,
+  SkipForward,
+} from "lucide-react";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
 import { SectionHeader } from "@/components/section-header";
 import { StatCard, StatGrid } from "@/components/stat-card";
+import { ProgressBar } from "@/components/progress-bar";
+import { EmptyState } from "@/components/empty-state";
+import { DueBadge } from "@/components/due-badge";
+import { IconTile, planTone } from "@/components/icon-tile";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ListCard, ListRow } from "@/components/ui/list";
 import { DeleteEntityButton } from "@/components/delete-entity-button";
 import { LinkedAccountEditor } from "@/components/linked-account-editor";
 import { SettleInstallment } from "@/components/settle-installment";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
-import { debtRemainingMinor } from "@/lib/debts";
-import { fmtMinor, fmtMinorParts, minorToInput } from "@/lib/format";
-import { daysUntil, dueLabel } from "@/lib/dates";
-import { dueTone, nextPending } from "@/lib/plans-core";
+import { debtProgress, settleDefaultMinor, sumAmounts } from "@/lib/debts-core";
+import { fmtDate, fmtMinor, fmtMinorParts, minorToInput } from "@/lib/format";
+import {
+  monthlyEquivalentMinor,
+  planContactId,
+  planContactName,
+} from "@/lib/plans-core";
 import {
   FREQUENCY_LABELS,
   PLAN_KIND_LABELS,
   type Frequency,
   type PlanKind,
 } from "@/lib/domain";
+import {
+  endDateLabel,
+  planEndReason,
+  totalInstallments,
+  upcomingSchedule,
+  type PlanEndReason,
+} from "./plan-detail";
 import { PlanButtons } from "./plan-buttons";
 
 export const dynamic = "force-dynamic";
 
-const DATE_FMT = new Intl.DateTimeFormat("es", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-});
+// Cuotas ya resueltas que lista el historial (las más recientes).
+const HISTORY_LIMIT = 24;
+// Fechas que adelanta «Próximas fechas» tras la cuota pendiente.
+const SCHEDULE_PREVIEW = 3;
 
 // Bloques de la columna lateral que en móvil suben por encima de la columna
 // principal (ver la rejilla más abajo).
 const ASIDE_FIRST = "order-first @4xl/main:order-none";
+
+const SUBTLE_LINK =
+  "rounded-md font-medium text-brand-ink hover:text-brand-mid focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * Por qué terminó, en una frase. `paidCount` distingue el pago único saldado
+ * del omitido. Sin motivo deducible (plan de una deuda que sigue abierta) solo
+ * se dice lo que es seguro.
+ */
+function endReasonText(
+  reason: PlanEndReason | null,
+  plan: { endAt: Date | null; debtOpen: boolean },
+  paidCount: number
+): string {
+  switch (reason) {
+    case null:
+      return plan.debtOpen
+        ? "Ya no genera cuotas. La deuda sigue abierta: sus abonos se registran desde su detalle."
+        : "Ya no genera cuotas.";
+    case "debtSettled":
+      return "La deuda quedó saldada, así que ya no genera cuotas.";
+    case "once":
+      return paidCount > 0
+        ? "Era de frecuencia única y su cuota ya se saldó."
+        : "Era de frecuencia única y su cuota se omitió.";
+    case "endDate":
+      // No se afirma que la fecha «llegó»: basta con que la siguiente cuota
+      // ya no quepa, y eso suele pasar con el fin todavía por delante.
+      return plan.endAt
+        ? `Ya no caben más cuotas antes de su fecha de fin (${fmtDate(plan.endAt)}).`
+        : "Ya no caben más cuotas antes de su fecha de fin.";
+    case "manual":
+      return "Se finalizó a mano: la cuota que quedaba pendiente se omitió y no se generan más.";
+  }
+}
 
 export default async function MensualidadDetallePage({
   params,
@@ -44,42 +104,156 @@ export default async function MensualidadDetallePage({
   const user = await requireSessionUser();
   const { id } = await params;
 
-  const plan = await prisma.paymentPlan.findFirst({
-    where: { id, userId: user.id },
-    include: {
-      currency: true,
-      contact: true,
-      debt: { include: { contact: true } },
-      installments: { orderBy: { dueAt: "desc" }, take: 24 },
-    },
-  });
+  // Todo cuelga de (id, userId), así que nada espera al plan: un id ajeno
+  // devuelve vacío en las cinco consultas y acaba en notFound().
+  const owned = { id, userId: user.id };
+  const [plan, pending, statusStats, settledSum, userAccounts] =
+    await Promise.all([
+      prisma.paymentPlan.findFirst({
+        where: owned,
+        include: {
+          currency: true,
+          contact: { select: { name: true } },
+          debt: {
+            select: {
+              id: true,
+              status: true,
+              totalMinor: true,
+              accountId: true,
+              contactId: true,
+              contact: { select: { name: true } },
+              payments: { select: { amountMinor: true } },
+            },
+          },
+          // Historial: solo cuotas ya resueltas (la pendiente tiene su
+          // tarjeta), cada una con su movimiento — ahí está lo que se pagó
+          // DE VERDAD, que puede no coincidir con la cuota prevista.
+          installments: {
+            where: { status: { not: "PENDING" } },
+            orderBy: { dueAt: "desc" },
+            take: HISTORY_LIMIT,
+            select: {
+              id: true,
+              dueAt: true,
+              amountMinor: true,
+              status: true,
+              settledAt: true,
+              transaction: { select: { id: true, amountMinor: true } },
+            },
+          },
+        },
+      }),
+      prisma.installment.findFirst({
+        where: { plan: owned, status: "PENDING" },
+        orderBy: { dueAt: "asc" },
+        select: { id: true, dueAt: true, amountMinor: true },
+      }),
+      // Conteos sobre TODAS las cuotas: el historial viene recortado y un
+      // plan largo mostraba como mucho «23 cuotas saldadas».
+      prisma.installment.groupBy({
+        by: ["status"],
+        where: { plan: owned },
+        _count: { _all: true },
+        _min: { dueAt: true },
+      }),
+      // Total real: la suma de los movimientos de sus cuotas. Una cuota cuyo
+      // movimiento se eliminó después no cuenta (ese dinero ya no figura en
+      // ninguna cuenta).
+      prisma.transaction.aggregate({
+        where: { userId: user.id, installment: { plan: owned } },
+        _sum: { amountMinor: true },
+      }),
+      prisma.account.findMany({
+        where: { userId: user.id, archived: false },
+        select: { id: true, name: true, currencyId: true },
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
   if (!plan) notFound();
 
-  const pending = nextPending(plan.installments);
-  // Conteo aparte: `installments` viene recortado a las 24 más recientes y
-  // un plan largo mostraba como mucho «23 cuotas saldadas».
-  const [paidCount, debtRemaining] = await Promise.all([
-    prisma.installment.count({ where: { planId: plan.id, status: "PAID" } }),
-    plan.debtId ? debtRemainingMinor(plan.debtId) : null,
-  ]);
-  const settleAccountId = plan.accountId ?? plan.debt?.accountId ?? null;
-  const contactName = plan.contact?.name ?? plan.debt?.contact.name ?? null;
+  const accounts = userAccounts
+    .filter((account) => account.currencyId === plan.currencyId)
+    .map((account) => ({ id: account.id, name: account.name }));
 
-  const accounts = await prisma.account.findMany({
-    where: { userId: user.id, archived: false, currencyId: plan.currencyId },
-    select: { id: true, name: true },
-    orderBy: { createdAt: "asc" },
+  const countOf = (status: string) =>
+    statusStats.find((row) => row.status === status)?._count._all ?? 0;
+  const paidCount = countOf("PAID");
+  const skippedCount = countOf("SKIPPED");
+  const resolvedCount = paidCount + skippedCount;
+  const firstDueAt = statusStats.reduce<Date | null>((first, row) => {
+    const due = row._min.dueAt;
+    return due && (!first || due.getTime() < first.getTime()) ? due : first;
+  }, null);
+  const settledMinor = settledSum._sum.amountMinor ?? 0;
+
+  const collect = plan.kind === "COLLECT";
+  const debtRemaining = plan.debt
+    ? debtProgress(plan.debt.totalMinor, sumAmounts(plan.debt.payments))
+        .remainingMinor
+    : null;
+  const settleAccountId = plan.accountId ?? plan.debt?.accountId ?? null;
+  const contactName = planContactName(plan);
+  const contactId = planContactId(plan);
+
+  const total = totalInstallments({
+    frequency: plan.frequency,
+    dayOfMonth: plan.dayOfMonth,
+    endAt: plan.endAt,
+    firstDueAt,
+    hasDebt: plan.debtId !== null,
+  });
+  // Solo «N de M» si cuadra: con cuotas borradas a mano en la BD el total
+  // podría quedar por debajo de lo ya saldado.
+  const showTotal = total !== null && total >= resolvedCount;
+  const schedule = upcomingSchedule(
+    {
+      active: plan.active,
+      frequency: plan.frequency,
+      dayOfMonth: plan.dayOfMonth,
+      endAt: plan.endAt,
+      amountMinor: plan.amountMinor,
+      pending,
+      debtRemainingMinor: debtRemaining,
+    },
+    SCHEDULE_PREVIEW
+  );
+  const endReason = planEndReason({
+    active: plan.active,
+    frequency: plan.frequency,
+    dayOfMonth: plan.dayOfMonth,
+    endAt: plan.endAt,
+    lastDueAt: plan.nextDueAt,
+    debtStatus: plan.debt?.status ?? null,
   });
 
   const amountParts = fmtMinorParts(plan.amountMinor, plan.currency);
+  const settledParts = fmtMinorParts(settledMinor, plan.currency);
+  // Semanal y quincenal: cuánto supone al mes, la misma cifra que suma la
+  // cabecera de /mensualidades.
+  const monthlyMinor =
+    plan.active && plan.frequency !== "MONTHLY"
+      ? monthlyEquivalentMinor(plan.amountMinor, plan.frequency)
+      : 0;
+  const kindLabel = PLAN_KIND_LABELS[plan.kind as PlanKind] ?? plan.kind;
+  const frequencyLabel =
+    FREQUENCY_LABELS[plan.frequency as Frequency] ?? plan.frequency;
 
   return (
     <Page>
       <ScreenHeader
         title={plan.description}
-        subtitle={`${PLAN_KIND_LABELS[plan.kind as PlanKind]} · ${
-          FREQUENCY_LABELS[plan.frequency as Frequency]
-        } · ${contactName ?? "Sin contacto"}`}
+        subtitle={
+          <>
+            {kindLabel} · {frequencyLabel} ·{" "}
+            {contactId && contactName ? (
+              <Link href={`/contactos/${contactId}`} className={SUBTLE_LINK}>
+                {contactName}
+              </Link>
+            ) : (
+              "Sin contacto"
+            )}
+          </>
+        }
         backHref="/mensualidades"
       >
         <Badge variant={plan.active ? "accent" : "neutral"}>
@@ -88,63 +262,143 @@ export default async function MensualidadDetallePage({
       </ScreenHeader>
 
       <PageBody>
-        <StatGrid cols={plan.endAt ? 3 : 2}>
+        {/* Con fecha de fin son cuatro KPI (2 × 2 en móvil); sin ella, tres,
+            y el último ocupa la fila entera en la rejilla de 2 del móvil. */}
+        <StatGrid cols={plan.endAt ? 4 : 3}>
           <StatCard
             label="Cuota"
             value={amountParts.amount}
             unit={amountParts.code}
+            hint={
+              monthlyMinor > 0
+                ? `≈ ${fmtMinor(monthlyMinor, plan.currency)} al mes`
+                : undefined
+            }
           />
-          <StatCard label="Cuotas saldadas" value={paidCount} />
+          <StatCard
+            label={collect ? "Cobrado" : "Pagado"}
+            value={settledParts.amount}
+            unit={settledParts.code}
+          />
+          <StatCard
+            label="Cuotas saldadas"
+            value={paidCount}
+            unit={showTotal ? `de ${total}` : undefined}
+            hint={
+              skippedCount > 0
+                ? plural(skippedCount, "omitida", "omitidas")
+                : undefined
+            }
+            className={
+              plan.endAt ? undefined : "col-span-2 @2xl/main:col-span-1"
+            }
+          >
+            {showTotal && (
+              <ProgressBar
+                percent={Math.round((paidCount / Math.max(1, total)) * 100)}
+              />
+            )}
+          </StatCard>
           {plan.endAt && (
-            // Tercer KPI: en móvil (rejilla de 2) ocupa la fila entera.
             <StatCard
-              label="Termina"
-              value={DATE_FMT.format(plan.endAt)}
-              className="col-span-2 @2xl/main:col-span-1"
+              label={endDateLabel({
+                active: plan.active,
+                endAt: plan.endAt,
+              })}
+              value={fmtDate(plan.endAt)}
             />
           )}
         </StatGrid>
 
         {/* Principal + lateral. En móvil todo es una sola columna y la
             lateral se «disuelve» (contents) para repartir sus bloques: la
-            próxima cuota y sus ajustes arriba (ASIDE_FIRST) y las acciones
-            de finalizar/eliminar al final, tras el historial. */}
+            próxima cuota (o el aviso de finalizada), las fechas siguientes y
+            el enlace a la deuda arriba (ASIDE_FIRST), y las acciones de
+            finalizar/eliminar al final, tras el historial. */}
         <div className="grid grid-cols-1 gap-5 @4xl/main:grid-cols-12">
           <div className="flex min-w-0 flex-col gap-5 @4xl/main:col-span-8">
-            {plan.installments.length > 0 && (
-              <section>
-                <SectionHeader title="Historial de cuotas" />
-                <Card
-                  padding="none"
-                  className="divide-y divide-line-2 overflow-hidden"
-                >
-                  {plan.installments.map((inst) => (
-                    <div
-                      key={inst.id}
-                      className="flex items-center justify-between gap-3 px-4 py-3"
-                    >
-                      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <span className="text-sm font-medium text-heading">
-                          {DATE_FMT.format(inst.dueAt)}
-                        </span>
-                        {inst.status === "PAID" ? (
-                          <Badge variant="ok">Saldada</Badge>
-                        ) : inst.status === "SKIPPED" ? (
-                          <Badge variant="neutral">Omitida</Badge>
-                        ) : (
-                          <Badge variant={dueTone(daysUntil(inst.dueAt))}>
-                            {dueLabel(inst.dueAt)}
-                          </Badge>
-                        )}
-                      </div>
-                      <span className="money text-[15px] font-semibold whitespace-nowrap text-heading">
-                        {fmtMinor(inst.amountMinor, plan.currency)}
-                      </span>
-                    </div>
-                  ))}
-                </Card>
-              </section>
-            )}
+            {/* Siempre presente: en una mensualidad recién creada la columna
+                principal quedaría vacía junto a la lateral. */}
+            <section>
+              <SectionHeader title="Historial de cuotas" />
+              {plan.installments.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={CalendarCheck}
+                  title="Sin cuotas saldadas todavía"
+                  description={
+                    collect
+                      ? "Cuando cobres la primera aparecerá aquí con su movimiento."
+                      : "Cuando pagues la primera aparecerá aquí con su movimiento."
+                  }
+                />
+              ) : (
+                <ListCard>
+                  {plan.installments.map((inst) => {
+                    const paid = inst.status === "PAID";
+                    // Lo pagado de verdad. Si el movimiento se eliminó
+                    // después (SetNull) solo queda la cuota prevista, que ya
+                    // no es dinero de ninguna cuenta: va atenuada y avisada.
+                    const backed = inst.transaction !== null;
+                    const amountMinor =
+                      inst.transaction?.amountMinor ?? inst.amountMinor;
+                    const settled = paid
+                      ? `${collect ? "Cobrada" : "Pagada"}${
+                          inst.settledAt ? ` el ${fmtDate(inst.settledAt)}` : ""
+                        }`
+                      : "Omitida";
+                    return (
+                      <ListRow
+                        key={inst.id}
+                        href={
+                          inst.transaction
+                            ? `/movimientos/${inst.transaction.id}`
+                            : undefined
+                        }
+                      >
+                        <IconTile
+                          icon={paid ? Check : SkipForward}
+                          tone={backed ? planTone(plan.kind) : "neutral"}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-medium text-heading">
+                            {`Cuota del ${fmtDate(inst.dueAt)}`}
+                          </div>
+                          <div className="truncate text-xs text-muted">
+                            {settled}
+                          </div>
+                        </div>
+                        <div className="flex flex-none flex-col items-end">
+                          <span
+                            className={`money text-[15px] font-semibold whitespace-nowrap ${
+                              backed ? "text-heading" : "text-muted"
+                            }`}
+                          >
+                            {fmtMinor(amountMinor, plan.currency)}
+                          </span>
+                          {backed && amountMinor !== inst.amountMinor && (
+                            <span className="money text-xs whitespace-nowrap text-muted">
+                              {`de ${fmtMinor(inst.amountMinor, plan.currency)}`}
+                            </span>
+                          )}
+                          {paid && !backed && (
+                            <span className="text-xs whitespace-nowrap text-muted">
+                              sin movimiento
+                            </span>
+                          )}
+                        </div>
+                      </ListRow>
+                    );
+                  })}
+                </ListCard>
+              )}
+              {resolvedCount > plan.installments.length && (
+                <p className="mt-2 text-xs text-muted">
+                  Se muestran las {plan.installments.length} cuotas más
+                  recientes de {resolvedCount}.
+                </p>
+              )}
+            </section>
           </div>
 
           <div className="contents @4xl/main:col-span-4 @4xl/main:flex @4xl/main:min-w-0 @4xl/main:flex-col @4xl/main:gap-5">
@@ -159,13 +413,10 @@ export default async function MensualidadDetallePage({
                         size="sm"
                         title="Próxima cuota"
                         action={
-                          <Badge
-                            variant={dueTone(daysUntil(pending.dueAt))}
+                          <DueBadge
+                            dueAt={pending.dueAt}
                             className="flex-none"
-                          >
-                            <CalendarClock className="size-3" />
-                            {dueLabel(pending.dueAt)}
-                          </Badge>
+                          />
                         }
                       />
                       <div className="mb-3">
@@ -173,22 +424,18 @@ export default async function MensualidadDetallePage({
                           {fmtMinor(pending.amountMinor, plan.currency)}
                         </div>
                         <div className="text-xs text-muted">
-                          {DATE_FMT.format(pending.dueAt)}
+                          {fmtDate(pending.dueAt)}
                         </div>
                       </div>
-                      {/* key por cuota y cuenta: re-inicializa el formulario al
-                          llegar la cuota siguiente o cambiar la cuenta vinculada. */}
+                      {/* key por cuota, cuenta y monto propuesto: re-inicializa
+                          el formulario al llegar la cuota siguiente, al cambiar
+                          la cuenta vinculada o si baja el pendiente de la deuda. */}
                       <SettleInstallment
-                        key={`${pending.id}-${settleAccountId ?? "none"}`}
+                        key={`${pending.id}-${settleAccountId ?? "none"}-${settleDefaultMinor(pending.amountMinor, debtRemaining)}`}
                         installmentId={pending.id}
                         accounts={accounts}
                         defaultAmount={minorToInput(
-                          debtRemaining === null
-                            ? pending.amountMinor
-                            : Math.min(
-                                pending.amountMinor,
-                                Math.max(debtRemaining, 0)
-                              ),
+                          settleDefaultMinor(pending.amountMinor, debtRemaining),
                           plan.currency.decimalPlaces
                         )}
                         currencyCode={plan.currency.code}
@@ -208,6 +455,70 @@ export default async function MensualidadDetallePage({
                   />
                 </Card>
               </div>
+            )}
+
+            {/* Finalizada: en vez de dejar la columna con un botón suelto, la
+                tarjeta dice por qué terminó (si se puede deducir) y ofrece el
+                siguiente paso. */}
+            {!plan.active && (
+              <Card asChild className={ASIDE_FIRST}>
+                <section>
+                  <SectionHeader
+                    size="sm"
+                    title="Mensualidad finalizada"
+                    description={endReasonText(
+                      endReason,
+                      {
+                        endAt: plan.endAt,
+                        debtOpen: plan.debt?.status === "OPEN",
+                      },
+                      paidCount
+                    )}
+                  />
+                  <Link
+                    href={
+                      contactId
+                        ? `/mensualidades/nueva?contacto=${contactId}`
+                        : "/mensualidades/nueva"
+                    }
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                      className: "w-full",
+                    })}
+                  >
+                    <Plus className="size-3.5" />
+                    Nueva mensualidad
+                  </Link>
+                </section>
+              </Card>
+            )}
+
+            {schedule.length > 0 && (
+              <Card asChild className={ASIDE_FIRST}>
+                <section>
+                  <SectionHeader
+                    size="sm"
+                    title="Próximas fechas"
+                    description="Previstas: cada cuota se genera al saldar u omitir la anterior."
+                  />
+                  <ul className="flex flex-col gap-2">
+                    {schedule.map((row) => (
+                      <li
+                        key={row.dueAt.getTime()}
+                        className="flex items-baseline justify-between gap-3 text-sm"
+                      >
+                        <span className="text-ink-soft">
+                          {fmtDate(row.dueAt)}
+                        </span>
+                        <span className="money font-medium whitespace-nowrap text-heading">
+                          {fmtMinor(row.amountMinor, plan.currency)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </Card>
             )}
 
             {plan.debt && (

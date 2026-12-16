@@ -62,6 +62,39 @@ export function endOfLocalDay(date: Date): Date {
   return end;
 }
 
+/**
+ * Próximas fechas de cuota a partir de `from` (excluida), con la misma regla
+ * que `nextDueDate`/advancePlan; se detiene en `until` (inclusive por día) o
+ * en `max`. Solo hay UNA cuota materializada por plan: esto proyecta las
+ * siguientes sin escribir nada. ONCE (o una frecuencia desconocida) → `[]`.
+ *
+ * `dayOfMonth` es el día objetivo guardado en el plan: sin él, tras un clamp
+ * de fin de mes (31 → 28 feb) las cuotas siguientes se quedarían en el 28.
+ */
+export function projectDueDates(
+  from: Date,
+  frequency: string,
+  dayOfMonth: number | null,
+  opts: { until?: Date | null; max: number }
+): Date[] {
+  // Mismo límite que advancePlan: `until` cuenta hasta el final de su día
+  // local (las fechas se guardan a «mediodía local» y esa hora baila en UTC).
+  const limit = opts.until ? endOfLocalDay(opts.until).getTime() : null;
+  // Sin `until` solo `max` detiene el bucle: con un tope no finito una
+  // mensualidad sin fecha de fin no terminaría nunca.
+  if (limit === null && !Number.isFinite(opts.max)) return [];
+
+  const dates: Date[] = [];
+  let current = from;
+  while (dates.length < opts.max) {
+    const next = nextDueDate(current, frequency as Frequency, dayOfMonth);
+    if (!next || (limit !== null && next.getTime() > limit)) break;
+    dates.push(next);
+    current = next;
+  }
+  return dates;
+}
+
 /** Días (con signo) desde hoy hasta dueAt comparando fechas locales. */
 export function daysUntil(dueAt: Date, now: Date = new Date()): number {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());

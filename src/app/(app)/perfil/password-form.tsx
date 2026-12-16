@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { updatePassword } from "@/app/actions/profile-actions";
+import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
 
 export function PasswordForm() {
@@ -17,7 +19,11 @@ export function PasswordForm() {
   const submit = async () => {
     setSaving(true);
     setError(null);
-    const result = await updatePassword({ current, next, confirm });
+    const result = await runAction(() =>
+      updatePassword({ current, next, confirm })
+    );
+    // La pantalla no navega: tras guardar se vacían los campos y el botón
+    // queda deshabilitado por eso.
     setSaving(false);
     if (result.success) {
       showToast("Contraseña actualizada");
@@ -50,39 +56,37 @@ export function PasswordForm() {
         />
       </label>
 
-      <div className="grid grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium text-ink-soft">
-            Nueva
-          </span>
-          <Input
-            type="password"
-            value={next}
-            onChange={(e) => setNext(e.target.value)}
-            placeholder="Mínimo 8"
-            autoComplete="new-password"
-            required
-          />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium text-ink-soft">
-            Repetir
-          </span>
-          <Input
-            type="password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            autoComplete="new-password"
-            required
-          />
-        </label>
+      <div className="flex flex-col gap-1.5">
+        <div className="grid grid-cols-2 gap-3">
+          <label className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-sm font-medium text-ink-soft">
+              Nueva contraseña
+            </span>
+            <Input
+              type="password"
+              value={next}
+              onChange={(e) => setNext(e.target.value)}
+              autoComplete="new-password"
+              required
+            />
+          </label>
+          <label className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-sm font-medium text-ink-soft">
+              Repetir contraseña
+            </span>
+            <Input
+              type="password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              autoComplete="new-password"
+              required
+            />
+          </label>
+        </div>
+        <p className="text-xs text-muted">Mínimo 8 caracteres.</p>
       </div>
 
-      {error && (
-        <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-          {error}
-        </div>
-      )}
+      <FormError>{error}</FormError>
 
       <Button
         type="submit"

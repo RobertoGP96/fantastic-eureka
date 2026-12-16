@@ -18,11 +18,17 @@ const VARIANTS: Record<ButtonVariant, string> = {
 };
 
 // `dense:` = escritorio con ratón: controles de 36 px. En táctil, 44 px.
+//  - sm: 32 px con ratón. En táctil sube a 40 px visibles (así sigue siendo
+//    el botón pequeño junto a uno de 44) y su ::after alarga la zona de toque
+//    por arriba y por abajo hasta cubrir 44 px. Son 3 px y no 2 porque el
+//    ::after se mide desde dentro del borde, y `outline` lleva 1 px. Solo en
+//    vertical: a lo ancho, dos botones contiguos se pisarían el toque.
+//  - icon: cuadrado del tamaño del botón normal (44 px táctil, 36 con ratón).
 const SIZES: Record<ButtonSize, string> = {
   default: "min-h-11 rounded-xl px-4 py-2 text-sm dense:min-h-9",
-  sm: "min-h-8 rounded-lg px-3 py-1.5 text-xs",
+  sm: "relative min-h-10 rounded-lg px-3 py-1.5 text-xs after:absolute after:inset-x-0 after:-inset-y-0.75 dense:min-h-8 dense:after:hidden",
   lg: "min-h-[52px] rounded-xl px-6 py-3 text-base dense:min-h-11",
-  icon: "size-10 rounded-xl p-0 [&_svg]:size-[18px]",
+  icon: "size-11 rounded-xl p-0 dense:size-9 [&_svg]:size-[18px]",
 };
 
 /**

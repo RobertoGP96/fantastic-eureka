@@ -5,19 +5,41 @@ import { useRouter } from "next/navigation";
 import { Check, Copy, Link2, RefreshCw, Share2, ShieldOff } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Card, CardTitle } from "@/components/ui/card";
 import {
   createAccountShare,
   revokeAccountShare,
 } from "@/app/actions/share-actions";
 import { sharePath, shareRemainingLabel } from "@/lib/account-share";
+import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
+import { cn } from "@/lib/utils";
 
 export interface SharePanelShare {
   token: string;
   /** ISO string (serializable servidor → cliente). */
   expiresAt: string;
 }
+
+// Las dos acciones que dejan sin efecto el enlace ya enviado piden
+// confirmación inline: revocarlo y sustituirlo por un código nuevo (antes
+// «Nuevo código» lo anulaba al instante, sin avisar).
+const CONFIRM = {
+  regenerate: {
+    message:
+      "¿Generar un código nuevo? El enlace que ya compartiste dejará de funcionar.",
+    confirmLabel: "Generar",
+    variant: "default",
+  },
+  revoke: {
+    message:
+      "¿Revocar el código? Quien tenga el enlace dejará de ver la cuenta al instante.",
+    confirmLabel: "Revocar",
+    variant: "danger",
+  },
+} as const;
+
+type ConfirmKind = keyof typeof CONFIRM;
 
 /**
  * Panel «Compartir cuenta» del detalle: genera un código de seguimiento de
@@ -29,17 +51,19 @@ export function AccountSharePanel({
   accountId,
   accountName,
   share: initialShare,
+  className,
 }: {
   accountId: string;
   accountName: string;
   share: SharePanelShare | null;
+  className?: string;
 }) {
   const router = useRouter();
   const { showToast } = useUI();
   const [share, setShare] = useState<SharePanelShare | null>(initialShare);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [confirming, setConfirming] = useState<ConfirmKind | null>(null);
   // El origen y el reloj viven en estado tras montar: el servidor no conoce
   // el origin del navegador y el tiempo restante cambiaría entre render e
   // hidratación.
@@ -62,13 +86,15 @@ export function AccountSharePanel({
 
   const url = share && origin ? `${origin}${sharePath(share.token)}` : null;
 
+  // runAction en las dos: sin red el panel se reactiva y se ve el error
+  // (antes `busy` se quedaba en true y no se podía ni copiar el enlace).
   const generate = async () => {
     setBusy(true);
-    const result = await createAccountShare(accountId);
+    const result = await runAction(() => createAccountShare(accountId));
     setBusy(false);
+    setConfirming(null);
     if (result.success) {
       setShare(result.data);
-      setConfirmRevoke(false);
       showToast("Código generado: válido 24 h");
       router.refresh();
     } else {
@@ -78,9 +104,9 @@ export function AccountSharePanel({
 
   const revoke = async () => {
     setBusy(true);
-    const result = await revokeAccountShare(accountId);
+    const result = await runAction(() => revokeAccountShare(accountId));
     setBusy(false);
-    setConfirmRevoke(false);
+    setConfirming(null);
     if (result.success) {
       setShare(null);
       showToast("Código revocado");
@@ -121,12 +147,14 @@ export function AccountSharePanel({
     }
   };
 
+  const confirm = confirming ? CONFIRM[confirming] : null;
+
   return (
-    <Card className="flex flex-col gap-3">
+    <Card className={cn("flex min-w-0 flex-col gap-3", className)}>
       {/* flex-wrap: en la columna lateral estrecha la insignia baja bajo el
           título en vez de partirlo. */}
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <h2 className="text-sm font-semibold text-heading">Compartir cuenta</h2>
+        <CardTitle>Compartir cuenta</CardTitle>
         {share && now && (
           <Badge variant="warn">
             Vence en {shareRemainingLabel(new Date(share.expiresAt), now)}
@@ -142,28 +170,29 @@ export function AccountSharePanel({
               {url ?? sharePath(share.token)}
             </span>
           </div>
-          {confirmRevoke ? (
+          {confirm ? (
             // basis-52: el aviso ocupa su línea y la pareja de botones baja
             // junta cuando no caben a su lado.
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <span className="min-w-0 grow basis-52 text-xs text-muted">
-                ¿Revocar el código? Quien tenga el enlace dejará de ver la
-                cuenta al instante.
+              <span className="min-w-0 grow basis-52 text-xs text-ink-soft">
+                {confirm.message}
               </span>
               <div className="flex flex-none items-center gap-2">
                 <Button
                   size="sm"
-                  variant="danger"
+                  variant={confirm.variant}
                   disabled={busy}
-                  onClick={() => void revoke()}
+                  onClick={() =>
+                    void (confirming === "revoke" ? revoke() : generate())
+                  }
                 >
-                  Revocar
+                  {confirm.confirmLabel}
                 </Button>
                 <Button
                   size="sm"
                   variant="ghost"
                   disabled={busy}
-                  onClick={() => setConfirmRevoke(false)}
+                  onClick={() => setConfirming(null)}
                 >
                   Cancelar
                 </Button>
@@ -197,7 +226,7 @@ export function AccountSharePanel({
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                onClick={() => void generate()}
+                onClick={() => setConfirming("regenerate")}
               >
                 <RefreshCw className="size-3.5" />
                 Nuevo código
@@ -205,9 +234,9 @@ export function AccountSharePanel({
               <Button
                 size="sm"
                 variant="ghost"
-                className="text-danger hover:text-danger"
+                className="text-danger hover:bg-danger-bg hover:text-danger"
                 disabled={busy}
-                onClick={() => setConfirmRevoke(true)}
+                onClick={() => setConfirming("revoke")}
               >
                 <ShieldOff className="size-3.5" />
                 Revocar

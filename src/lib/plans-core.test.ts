@@ -2,9 +2,13 @@ import { describe, it, expect } from "vitest";
 import {
   comparePlansByUrgency,
   dueTone,
+  installmentHref,
   monthlyCommitmentByCurrency,
   monthlyEquivalentMinor,
   nextPending,
+  planContactId,
+  planContactName,
+  upcomingPlans,
 } from "./plans-core";
 
 describe("monthlyEquivalentMinor", () => {
@@ -102,5 +106,123 @@ describe("comparePlansByUrgency", () => {
     expect(
       [...rows].sort(comparePlansByUrgency).map((r) => r.description)
     ).toEqual(["Agua", "Zumba"]);
+  });
+});
+
+describe("planContactName", () => {
+  it("prefiere el contacto propio del plan", () => {
+    expect(
+      planContactName({
+        contact: { name: "Ana" },
+        debt: { contact: { name: "Beto" } },
+      })
+    ).toBe("Ana");
+  });
+
+  it("cae al contacto de la deuda si el plan no tiene uno", () => {
+    expect(
+      planContactName({ contact: null, debt: { contact: { name: "Beto" } } })
+    ).toBe("Beto");
+    expect(planContactName({ debt: { contact: { name: "Beto" } } })).toBe(
+      "Beto"
+    );
+  });
+
+  it("devuelve null sin contacto ni deuda", () => {
+    expect(planContactName({ contact: null, debt: null })).toBeNull();
+    expect(planContactName({})).toBeNull();
+  });
+});
+
+describe("planContactId", () => {
+  it("prefiere el contacto propio del plan", () => {
+    expect(planContactId({ contactId: "c1", debt: { contactId: "c2" } })).toBe(
+      "c1"
+    );
+  });
+
+  it("cae al contacto de la deuda si el plan no tiene uno", () => {
+    expect(planContactId({ contactId: null, debt: { contactId: "c2" } })).toBe(
+      "c2"
+    );
+    expect(planContactId({ debt: { contactId: "c2" } })).toBe("c2");
+  });
+
+  it("devuelve null sin contacto ni deuda", () => {
+    expect(planContactId({ contactId: null, debt: null })).toBeNull();
+    expect(planContactId({})).toBeNull();
+  });
+});
+
+describe("installmentHref", () => {
+  it("lleva a la deuda cuando el plan cuelga de una", () => {
+    expect(installmentHref({ id: "plan1", debtId: "deuda1" })).toBe(
+      "/deudas/deuda1"
+    );
+  });
+
+  it("lleva a la mensualidad cuando el plan es independiente", () => {
+    expect(installmentHref({ id: "plan1", debtId: null })).toBe(
+      "/mensualidades/plan1"
+    );
+  });
+});
+
+describe("upcomingPlans", () => {
+  const plan = (description: string, kind: string, nextDueAt: Date | null) => ({
+    description,
+    kind,
+    nextDueAt,
+  });
+  const plans = [
+    plan("Netflix", "PAY", new Date(2026, 1, 10)),
+    plan("Sin cuota", "PAY", null),
+    plan("Alquiler que cobro", "COLLECT", new Date(2026, 0, 20)),
+    plan("Renta", "PAY", new Date(2026, 0, 3)),
+    plan("Gimnasio", "PAY", new Date(2026, 0, 3)),
+  ];
+  const names = (rows: { description: string }[]) =>
+    rows.map((row) => row.description);
+
+  it("sin filtro ordena todos por urgencia y descarta los que no tienen cuota", () => {
+    expect(names(upcomingPlans(plans, null, 10))).toEqual([
+      // Mismo vencimiento: desempata por descripción.
+      "Gimnasio",
+      "Renta",
+      "Alquiler que cobro",
+      "Netflix",
+    ]);
+  });
+
+  it("filtra por tipo", () => {
+    expect(names(upcomingPlans(plans, "PAY", 10))).toEqual([
+      "Gimnasio",
+      "Renta",
+      "Netflix",
+    ]);
+    expect(names(upcomingPlans(plans, "COLLECT", 10))).toEqual([
+      "Alquiler que cobro",
+    ]);
+  });
+
+  it("recorta al límite DESPUÉS de ordenar", () => {
+    expect(names(upcomingPlans(plans, null, 2))).toEqual(["Gimnasio", "Renta"]);
+    expect(names(upcomingPlans(plans, "PAY", 1))).toEqual(["Gimnasio"]);
+  });
+
+  it("con límite 0 o negativo no devuelve nada", () => {
+    expect(upcomingPlans(plans, null, 0)).toEqual([]);
+    expect(upcomingPlans(plans, null, -3)).toEqual([]);
+  });
+
+  it("no muta la lista recibida y conserva las filas originales", () => {
+    const before = names(plans);
+    const result = upcomingPlans(plans, null, 10);
+    expect(names(plans)).toEqual(before);
+    expect(result[0]).toBe(plans[4]);
+  });
+
+  it("sin planes devuelve lista vacía", () => {
+    expect(upcomingPlans([], null, 5)).toEqual([]);
   });
 });

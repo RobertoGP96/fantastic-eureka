@@ -71,6 +71,33 @@ export function minorToInput(minor: number, decimalPlaces: number): string {
   return negative ? `-${text}` : text;
 }
 
+// Formateadores a nivel de módulo: construir un Intl.DateTimeFormat es caro y
+// el de fecha se repetía como constante local en cada vista. La zona horaria
+// es la del proceso (servidor: APP_TIME_ZONE; cliente: el navegador).
+const DATE_FMT = new Intl.DateTimeFormat("es", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+});
+
+const DATE_TIME_FMT = new Intl.DateTimeFormat("es", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** «12 dic 2026» (día 2 dígitos, mes corto, año). */
+export function fmtDate(date: Date): string {
+  return DATE_FMT.format(date);
+}
+
+/** «12 dic 2026, 14:05». */
+export function fmtDateTime(date: Date): string {
+  return DATE_TIME_FMT.format(date);
+}
+
 // Rango de combinantes diacríticos vía constructor: un literal /\p{Diacritic}/u
 // es SyntaxError al parsear el bundle en WebViews/Safari viejos y tumba toda la app.
 const DIACRITICS = new RegExp("[\\u0300-\\u036f]", "g");

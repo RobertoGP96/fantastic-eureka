@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
+import { Smartphone } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
-import { Card } from "@/components/ui/card";
+import { SectionHeader } from "@/components/section-header";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -49,13 +51,12 @@ export default async function MonedaDetallePage({
   };
 
   const subtitle = [
-    `${currency.decimalPlaces} decimales`,
     currency.isBase ? "Moneda base" : null,
-    isDigital
-      ? "Digital (sin efectivo)"
-      : currency.denominations.length === 0
-        ? "Sin denominaciones"
-        : null,
+    isDigital ? "Digital, sin efectivo" : "Efectivo",
+    currency.decimalPlaces === 0
+      ? "Sin decimales"
+      : `${currency.decimalPlaces} decimales`,
+    currency.active ? null : "Oculta",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -68,33 +69,39 @@ export default async function MonedaDetallePage({
         backHref="/monedas"
       />
       <PageBody>
-        <div className="grid gap-5 @4xl/main:grid-cols-12">
-          {/* Columna lateral: primera en el DOM (arriba en móvil) y a la
-              derecha en escritorio. En anchos intermedios sus dos tarjetas
-              se ponen lado a lado. */}
-          <div
-            className={cn(
-              "grid min-w-0 content-start gap-5 @4xl/main:order-2 @4xl/main:col-span-4",
-              !isDigital && "@2xl/main:grid-cols-2 @4xl/main:grid-cols-1"
-            )}
-          >
-            <CurrencyKindEditor currencyId={currency.id} kind={currency.kind} />
-            {!isDigital && <DenominationForm currency={displayCurrency} />}
-          </div>
-
+        {/* Las denominaciones van primero (también en móvil); el alta y la
+            clasificación, que se tocan poco, después: columna derecha en
+            escritorio. Las dos columnas empiezan por una cabecera de sección
+            para que sus primeras tarjetas arranquen a la misma altura. */}
+        <div className="grid gap-5 @4xl/main:grid-cols-12 @4xl/main:items-start">
           <div className="min-w-0 @4xl/main:col-span-8">
             {isDigital ? (
-              <Card dashed className="py-6 text-center text-sm text-muted">
-                Esta moneda es digital: no existe en efectivo, así que no lleva
-                billetes ni monedas. Conviértela a efectivo si necesitas
-                denominaciones.
-              </Card>
+              <section>
+                <SectionHeader title="Denominaciones" />
+                <EmptyState
+                  compact
+                  icon={Smartphone}
+                  title="Moneda digital"
+                  description="No existe en efectivo, así que no lleva billetes ni monedas. Cámbiala a efectivo si necesitas denominaciones."
+                />
+              </section>
             ) : (
               <DenominationGrid
                 currency={displayCurrency}
                 denominations={items}
               />
             )}
+          </div>
+
+          {/* En anchos intermedios las dos secciones se ponen lado a lado. */}
+          <div
+            className={cn(
+              "grid min-w-0 content-start gap-5 @4xl/main:col-span-4",
+              !isDigital && "@2xl/main:grid-cols-2 @4xl/main:grid-cols-1"
+            )}
+          >
+            {!isDigital && <DenominationForm currency={displayCurrency} />}
+            <CurrencyKindEditor currencyId={currency.id} kind={currency.kind} />
           </div>
         </div>
       </PageBody>
