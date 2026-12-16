@@ -1,31 +1,36 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { deactivatePlan } from "@/app/actions/plan-actions";
 import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
+import { useRefresh } from "@/lib/use-refresh";
 
 export function PlanButtons({ planId }: { planId: string }) {
-  const router = useRouter();
   const { showToast } = useUI();
+  const { refreshing, refresh } = useRefresh();
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
+  // La action en vuelo y, tras el éxito, el refresco de la página.
+  const busy = saving || refreshing;
 
   const deactivate = async () => {
+    if (busy) return;
     setSaving(true);
     const result = await runAction(() => deactivatePlan(planId));
     if (result.success) {
-      // `saving` sigue en true: al refrescar, la mensualidad ya está
-      // finalizada y el detalle deja de pintar estos botones.
       showToast("Mensualidad finalizada");
-      router.refresh();
+      // Al refrescar, la mensualidad ya está finalizada y el detalle deja de
+      // pintar estos botones; hasta entonces siguen deshabilitados por
+      // `refreshing` (ver useRefresh). Si el refresco no trajera el cambio se
+      // sueltan: repetir «Finalizar» no hace daño (la action es idempotente).
+      refresh();
     } else {
-      setSaving(false);
       setConfirming(false);
       showToast(result.error);
     }
+    setSaving(false);
   };
 
   if (!confirming) {
@@ -48,7 +53,7 @@ export function PlanButtons({ planId }: { planId: string }) {
         <Button
           variant="danger"
           size="sm"
-          disabled={saving}
+          disabled={busy}
           onClick={() => void deactivate()}
         >
           Finalizar
@@ -56,7 +61,7 @@ export function PlanButtons({ planId }: { planId: string }) {
         <Button
           variant="ghost"
           size="sm"
-          disabled={saving}
+          disabled={busy}
           onClick={() => setConfirming(false)}
         >
           Cancelar

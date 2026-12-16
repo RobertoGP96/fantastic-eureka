@@ -345,8 +345,9 @@ export default async function DeudaDetallePage({
                   <SectionHeader size="sm" title="Registrar abono" />
                   {/* key por cuenta vinculada y número de abonos: el
                       formulario se re-inicializa al cambiar la cuenta y tras
-                      cada abono guardado (hasta entonces su botón sigue
-                      deshabilitado). */}
+                      cada abono guardado. La key ya no es lo que suelta su
+                      botón: eso lo hace el refresco al asentarse
+                      (useRefresh). */}
                   <PaymentForm
                     key={`${debt.accountId ?? "none"}-${debt.payments.length}`}
                     debtId={debt.id}

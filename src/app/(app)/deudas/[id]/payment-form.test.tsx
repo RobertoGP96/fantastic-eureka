@@ -26,6 +26,7 @@ vi.mock("@/app/actions/debt-actions", () => ({
 }));
 
 import { CONNECTION_ERROR } from "@/lib/run-action";
+import { createRouterDouble } from "@/test/router-double";
 import { PaymentForm } from "./payment-form";
 
 beforeEach(() => {
@@ -62,6 +63,32 @@ const fillAmount = (value: string) =>
     target: { value },
   });
 
+const SAVED = { success: true, data: { id: "p1", settled: false } };
+
+/**
+ * Monta el formulario bajo un router cuyo refresco se queda en vuelo hasta
+ * `router.settle()`. Como el detalle de la deuda, le pone `key` por número de
+ * abonos: un refresco CON cambios lo re-inicializa.
+ */
+function renderWithRouter() {
+  const router = createRouterDouble();
+  mocks.refresh.mockImplementation(router.refresh);
+  render(
+    <router.Page>
+      {(payments) => (
+        <PaymentForm
+          key={`none-${payments}`}
+          debtId="d1"
+          direction="RECEIVABLE"
+          accounts={ACCOUNTS}
+          currencyCode="CUP"
+        />
+      )}
+    </router.Page>
+  );
+  return router;
+}
+
 describe("PaymentForm", () => {
   it("lo que me deben: el abono es un cobro que ENTRA en la cuenta", () => {
     renderForm();
@@ -94,11 +121,13 @@ describe("PaymentForm", () => {
     expect(screen.getByRole("button", { name: "Registrar cobro" })).toBeDisabled();
   });
 
-  it("guardar: llama a la action, avisa, refresca y NO se rehabilita", async () => {
-    mocks.registerDebtPayment.mockResolvedValue({
-      success: true,
-      data: { id: "p1", settled: false },
-    });
+  it("guardar: con la action en vuelo no admite otro envío; al volver avisa y refresca", async () => {
+    let finish!: (result: typeof SAVED) => void;
+    mocks.registerDebtPayment.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
     renderForm();
     fillAmount("500");
     fireEvent.change(screen.getByLabelText("Nota (opcional)"), {
@@ -106,6 +135,17 @@ describe("PaymentForm", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+
+    // La action no ha vuelto: ni un segundo toque ni Enter registran el abono
+    // dos veces.
+    const button = screen.getByRole("button", { name: "Guardando…" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    fireEvent.submit(button.closest("form")!);
+    expect(mocks.registerDebtPayment).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).not.toHaveBeenCalled();
+
+    finish(SAVED);
 
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
     expect(mocks.registerDebtPayment).toHaveBeenCalledWith({
@@ -115,12 +155,77 @@ describe("PaymentForm", () => {
       note: "primera parte",
     });
     expect(mocks.showToast).toHaveBeenCalledWith("Cobro registrado");
-    // Hasta que el refresco re-inicialice el formulario (otra key), un
-    // segundo toque no puede registrar el abono dos veces.
+  });
+
+  it("guardar: sigue en «Guardando…» mientras la página se refresca y llega re-inicializado", async () => {
+    mocks.registerDebtPayment.mockResolvedValue(SAVED);
+    const router = renderWithRouter();
+    fillAmount("500");
+
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+    // La action ya volvió pero la página nueva no: sigue bloqueado.
+    expect(router.isPending()).toBe(true);
     const button = screen.getByRole("button", { name: "Guardando…" });
     expect(button).toBeDisabled();
     fireEvent.click(button);
+    fireEvent.submit(button.closest("form")!);
     expect(mocks.registerDebtPayment).toHaveBeenCalledTimes(1);
+
+    await router.settle({ changed: true });
+
+    // El abono nuevo cambia la key: formulario limpio y listo para otro.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Registrar cobro" })
+      ).toBeInTheDocument()
+    );
+    expect(screen.getByLabelText("Monto en CUP")).toHaveValue("");
+    fillAmount("200");
+    expect(screen.getByRole("button", { name: "Registrar cobro" })).toBeEnabled();
+  });
+
+  // Registrar un abono NO es repetible sin daño: si el refresco no trae nada
+  // el formulario se suelta (no se queda en «Guardando…» hasta recargar),
+  // pero vacío — nunca con el monto recién guardado listo para otro toque.
+  it("guardar: si el refresco no trae el abono, se suelta vacío y no deja repetirlo de un toque", async () => {
+    mocks.registerDebtPayment.mockResolvedValue(SAVED);
+    const router = renderWithRouter();
+    fillAmount("500");
+    fireEvent.change(screen.getByLabelText("Nota (opcional)"), {
+      target: { value: "primera parte" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Guardando…" })).toBeDisabled();
+
+    // Mismos datos, misma key: nadie re-monta el formulario.
+    await router.settle({ changed: false });
+
+    const button = await screen.findByRole("button", {
+      name: "Registrar cobro",
+    });
+    expect(screen.getByLabelText("Monto en CUP")).toHaveValue("");
+    expect(screen.getByLabelText("Nota (opcional)")).toHaveValue("");
+    // Sin monto no hay envío: ni con el botón ni con Enter.
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(mocks.registerDebtPayment).toHaveBeenCalledTimes(1);
+
+    // Suelto de verdad: escribir otro monto lo deja enviar (otro abono, a
+    // propósito).
+    fillAmount("200");
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(mocks.registerDebtPayment).toHaveBeenCalledTimes(2)
+    );
+    expect(mocks.registerDebtPayment).toHaveBeenLastCalledWith(
+      expect.objectContaining({ amount: "200", note: undefined })
+    );
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(2));
   });
 
   it("anuncia la deuda saldada, sin emojis", async () => {

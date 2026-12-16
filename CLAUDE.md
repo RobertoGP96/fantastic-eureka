@@ -68,14 +68,24 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   UTC). Los límites «hasta el día X» se comparan con `endOfLocalDay`.
 - **Formularios cliente**: las server actions se llaman con `runAction()`
   (`src/lib/run-action.ts`), que convierte un fallo de red en un
-  `ActionResult` de error, y `saving` solo vuelve a false en la rama de
-  error: tras un éxito el botón sigue deshabilitado mientras navega (si no,
-  un segundo toque duplicaba el registro). Vale también para los formularios
-  que NO navegan (`SettleInstallment`, `PaymentForm`): se quedan
-  deshabilitados hasta que el `router.refresh()` les cambia la `key`, así que
-  quien los monte DEBE darles una `key` que cambie con cada operación (cuota +
-  cuenta + monto propuesto). Ningún componente cliente llama a una action sin
-  `runAction` (cerrar sesión incluido: `useLogout()` en `user-menu.tsx`).
+  `ActionResult` de error. En los formularios que NAVEGAN tras guardar,
+  `saving` solo vuelve a false en la rama de error: tras un éxito el botón
+  sigue deshabilitado mientras navega (si no, un segundo toque duplicaba el
+  registro). Los que NO navegan y deben seguir bloqueados hasta que se vea
+  el dato nuevo (`SettleInstallment`, `PaymentForm`, `PlanButtons`,
+  `LinkedAccountEditor`) refrescan con `useRefresh()`
+  (`src/lib/use-refresh.ts`) y se bloquean con `saving || refreshing`: en la
+  rama de éxito llaman a `refresh()` y sueltan `saving` en la misma tanda, y
+  `refreshing` dura hasta que la página refrescada está pintada, traiga o no
+  datos nuevos — antes solo los soltaba el re-montaje por `key`, y si el
+  refresco no traía nada se quedaban muertos hasta recargar. Quien los monte
+  les sigue dando una `key` que cambie con cada operación (cuota + cuenta +
+  monto propuesto), ya solo para re-inicializarlos; y si su action no se
+  puede repetir sin daño (el abono libre) vacían sus campos al guardar. En
+  tests, el refresco en vuelo se simula con `createRouterDouble()`
+  (`src/test/router-double.tsx`). Ningún componente cliente llama a una
+  action sin `runAction` (cerrar sesión incluido: `useLogout()` en
+  `user-menu.tsx`).
 - **Errores de servicio**: el `catch` genérico de un servicio devuelve
   `unexpectedFailure(scope, error, mensaje)` (`services/context.ts`), que
   marca `retryable` cuando el fallo es de infraestructura (conexión, pool,

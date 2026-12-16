@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Wallet } from "lucide-react";
 import { FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -19,6 +18,7 @@ import {
 } from "@/app/actions/plan-actions";
 import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
+import { useRefresh } from "@/lib/use-refresh";
 
 interface AccountOption {
   id: string;
@@ -33,11 +33,14 @@ type FocusTarget = "account" | "skip" | "cancel";
  * estrechas, así que no trae marco propio ni depende del ancho de la página:
  * quien lo monta decide dónde va y cuánto mide.
  *
- * Quien lo monta le pone `key` por cuota (y cuenta vinculada): tras saldar u
- * omitir, los botones siguen deshabilitados hasta que la página se refresca y
- * llega la cuota siguiente con otra key (o el formulario desaparece). Si se
- * rehabilitaran antes, un segundo toque respondía «La cuota no está
- * pendiente».
+ * Tras saldar u omitir, los botones siguen deshabilitados mientras la página
+ * se refresca (`useRefresh`): si se rehabilitaran antes, un segundo toque
+ * respondía «La cuota no está pendiente» con la cuota vieja aún en pantalla.
+ * Quien lo monta le pone `key` por cuota, cuenta vinculada y monto propuesto
+ * para que la cuota siguiente llegue con su propio formulario; la key ya NO
+ * es lo que suelta los botones — si el refresco no trae la cuota nueva se
+ * sueltan igual y el segundo intento recibe esa respuesta del servidor, en
+ * vez de quedarse muertos hasta recargar.
  */
 export function SettleInstallment({
   installmentId,
@@ -60,8 +63,8 @@ export function SettleInstallment({
    */
   label?: string;
 }) {
-  const router = useRouter();
   const { showToast } = useUI();
+  const { refreshing, refresh } = useRefresh();
   // Cuenta vinculada al plan/deuda (si sigue disponible): cuando existe, el
   // selector se guarda tras un «Cambiar» — el caso normal es cobrar/pagar
   // desde ella y no hace falta volver a elegirla en cada cuota.
@@ -86,7 +89,10 @@ export function SettleInstallment({
   };
 
   const collect = kind === "COLLECT";
-  const canSettle = !saving && accountId !== "" && amount.trim() !== "";
+  // Bloqueo de todas las acciones: la action en vuelo (`saving`) y, tras el
+  // éxito, el refresco de la página (`refreshing`).
+  const busy = saving || refreshing;
+  const canSettle = !busy && accountId !== "" && amount.trim() !== "";
 
   const settle = async () => {
     if (!canSettle) return;
@@ -100,29 +106,32 @@ export function SettleInstallment({
       })
     );
     if (result.success) {
-      // `saving` sigue en true: el refresco trae la cuota siguiente (otra
-      // key) o retira el formulario.
       showToast(collect ? "Cobro registrado" : "Pago registrado");
-      router.refresh();
+      // El bloqueo pasa de `saving` a `refreshing` en esta misma tanda y
+      // solo lo suelta el refresco al asentarse (ver useRefresh).
+      refresh();
     } else {
-      setSaving(false);
       setError(result.error);
     }
+    setSaving(false);
   };
 
   const skip = async () => {
+    if (busy) return;
     setSaving(true);
     setError(null);
     const result = await runAction(() => skipInstallment(installmentId));
     if (result.success) {
       showToast("Cuota omitida");
-      router.refresh();
+      // Mismo relevo que al saldar: la pregunta sigue en pantalla, con sus
+      // botones deshabilitados, hasta que el refresco se asienta.
+      refresh();
     } else {
       // De vuelta al formulario, con el motivo a la vista.
-      setSaving(false);
       setConfirmingSkip(false);
       setError(result.error);
     }
+    setSaving(false);
   };
 
   if (accounts.length === 0) {
@@ -158,7 +167,7 @@ export function SettleInstallment({
             <Button
               variant="danger"
               size="sm"
-              disabled={saving}
+              disabled={busy}
               onClick={() => void skip()}
             >
               Omitir
@@ -167,7 +176,7 @@ export function SettleInstallment({
               ref={takeFocus("cancel")}
               variant="ghost"
               size="sm"
-              disabled={saving}
+              disabled={busy}
               onClick={() => {
                 focusNext.current = "skip";
                 setConfirmingSkip(false);
@@ -222,7 +231,7 @@ export function SettleInstallment({
               <button
                 type="button"
                 aria-label="Cambiar cuenta"
-                disabled={saving}
+                disabled={busy}
                 onClick={() => {
                   focusNext.current = "account";
                   setPicking(true);
@@ -259,7 +268,7 @@ export function SettleInstallment({
               ref={takeFocus("skip")}
               variant="ghost"
               className="px-3"
-              disabled={saving}
+              disabled={busy}
               onClick={() => {
                 focusNext.current = "cancel";
                 setConfirmingSkip(true);

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { FormError } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +14,7 @@ import {
 import { registerDebtPayment } from "@/app/actions/debt-actions";
 import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
+import { useRefresh } from "@/lib/use-refresh";
 
 interface AccountOption {
   id: string;
@@ -29,9 +29,12 @@ interface AccountOption {
  * en la cuenta (cobro) y uno a lo que debo SALE de ella (pago). Antes decía
  * «Registrar abono» en los dos casos, sin aclarar hacia dónde iba el dinero.
  *
- * Quien lo monta le pone `key` por cuenta vinculada y número de abonos: tras
- * guardar, el botón sigue deshabilitado hasta que el refresco lo re-inicializa
- * (o la deuda queda saldada y la tarjeta desaparece).
+ * Tras guardar, el botón sigue deshabilitado mientras la página se refresca
+ * (`useRefresh`) y el formulario se vacía en el acto: registrar un abono NO
+ * es repetible sin daño, así que si el refresco no trajera datos nuevos el
+ * botón se soltaría sobre un formulario vacío, nunca sobre el monto recién
+ * guardado. Quien lo monta le pone `key` por cuenta vinculada y número de
+ * abonos para re-inicializarlo (o lo retira cuando la deuda queda saldada).
  */
 export function PaymentForm({
   debtId,
@@ -46,8 +49,8 @@ export function PaymentForm({
   currencyCode: string;
   defaultAccountId?: string | null;
 }) {
-  const router = useRouter();
   const { showToast } = useUI();
+  const { refreshing, refresh } = useRefresh();
   // Arranca en la cuenta vinculada a la deuda (si sigue disponible).
   const [accountId, setAccountId] = useState(
     accounts.find((account) => account.id === defaultAccountId)?.id ??
@@ -60,6 +63,9 @@ export function PaymentForm({
   const [saving, setSaving] = useState(false);
 
   const receivable = direction === "RECEIVABLE";
+  // La action en vuelo (`saving`) y, tras el éxito, el refresco de la página
+  // (`refreshing`): un segundo toque registraba el abono dos veces.
+  const busy = saving || refreshing;
 
   if (accounts.length === 0) {
     return (
@@ -71,6 +77,7 @@ export function PaymentForm({
   }
 
   const submit = async () => {
+    if (busy) return;
     setSaving(true);
     setError(null);
     const result = await runAction(() =>
@@ -82,8 +89,6 @@ export function PaymentForm({
       })
     );
     if (result.success) {
-      // `saving` sigue en true mientras llega el refresco: un segundo toque
-      // registraba el abono dos veces.
       showToast(
         result.data.settled
           ? "Deuda saldada"
@@ -91,11 +96,18 @@ export function PaymentForm({
             ? "Cobro registrado"
             : "Pago registrado"
       );
-      router.refresh();
+      // Campos vacíos ya: si el refresco se asienta sin re-montar el
+      // formulario (no trajo el abono nuevo), el botón queda deshabilitado
+      // por falta de monto en vez de listo para repetir el mismo abono.
+      setAmount("");
+      setNote("");
+      // El bloqueo pasa de `saving` a `refreshing` en esta misma tanda y
+      // solo lo suelta el refresco al asentarse (ver useRefresh).
+      refresh();
     } else {
-      setSaving(false);
       setError(result.error);
     }
+    setSaving(false);
   };
 
   return (
@@ -154,8 +166,8 @@ export function PaymentForm({
           : "Sale de la cuenta como gasto y baja lo que debes."}
       </p>
       <FormError>{error}</FormError>
-      <Button type="submit" disabled={saving || !amount.trim() || !accountId}>
-        {saving
+      <Button type="submit" disabled={busy || !amount.trim() || !accountId}>
+        {busy
           ? "Guardando…"
           : receivable
             ? "Registrar cobro"

@@ -29,6 +29,7 @@ vi.mock("@/app/actions/plan-actions", () => ({
 }));
 
 import { CONNECTION_ERROR } from "@/lib/run-action";
+import { createRouterDouble } from "@/test/router-double";
 import { SettleInstallment } from "./settle-installment";
 
 beforeEach(() => {
@@ -63,6 +64,37 @@ function renderForm(
 
 const primaryButtons = () =>
   screen.queryAllByRole("button", { name: /Cobrar|Pagar/ });
+
+const OK = { success: true, data: { id: "i1" } };
+const NOT_PENDING = { success: false, error: "La cuota no está pendiente" };
+
+/**
+ * Monta el formulario bajo un router cuyo refresco se queda en vuelo hasta
+ * `router.settle()`. Como las páginas, le pone `key` por cuota: cada refresco
+ * CON cambios trae la cuota siguiente (i1, i2…).
+ */
+function renderWithRouter() {
+  const router = createRouterDouble();
+  mocks.refresh.mockImplementation(router.refresh);
+  render(
+    <router.Page>
+      {(version) => {
+        const id = `i${version + 1}`;
+        return (
+          <SettleInstallment
+            key={id}
+            installmentId={id}
+            accounts={ACCOUNTS}
+            defaultAmount="1000"
+            currencyCode="CUP"
+            kind="COLLECT"
+          />
+        );
+      }}
+    </router.Page>
+  );
+  return router;
+}
 
 describe("SettleInstallment", () => {
   // Contrato de «Cuotas pendientes» (e2e/deuda-plan.spec.ts): un combobox y
@@ -101,14 +133,26 @@ describe("SettleInstallment", () => {
     ).toBeInTheDocument();
   });
 
-  it("saldar: llama a la action, avisa, refresca y NO se rehabilita", async () => {
-    mocks.settleInstallment.mockResolvedValue({
-      success: true,
-      data: { id: "i1" },
-    });
+  it("saldar: con la action en vuelo no admite otro toque; al volver avisa y refresca", async () => {
+    let finish!: (result: typeof OK) => void;
+    mocks.settleInstallment.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
     renderForm();
 
     fireEvent.click(screen.getByRole("button", { name: "Cobrar" }));
+
+    // La action no ha vuelto: ni un segundo toque ni Enter relanzan el cobro.
+    expect(screen.getByRole("button", { name: "Cobrar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Omitir" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cobrar" }));
+    fireEvent.submit(screen.getByLabelText("Monto en CUP").closest("form")!);
+    expect(mocks.settleInstallment).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).not.toHaveBeenCalled();
+
+    finish(OK);
 
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
     expect(mocks.settleInstallment).toHaveBeenCalledWith({
@@ -117,12 +161,84 @@ describe("SettleInstallment", () => {
       amount: "1000",
     });
     expect(mocks.showToast).toHaveBeenCalledWith("Cobro registrado");
-    // Hasta que el refresco traiga la cuota siguiente (otra key), un segundo
-    // toque no puede relanzar el cobro.
+  });
+
+  it("saldar: sigue bloqueado mientras la página se refresca y la cuota siguiente llega con su propio formulario", async () => {
+    mocks.settleInstallment.mockResolvedValue(OK);
+    const router = renderWithRouter();
+    fireEvent.change(screen.getByLabelText("Monto en CUP"), {
+      target: { value: "800" },
+    });
+    // Cada cambio del atributo `disabled` del botón, para vigilar el relevo.
+    const flips: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => flips.push(...records));
+    observer.observe(screen.getByRole("button", { name: "Cobrar" }), {
+      attributeFilter: ["disabled"],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Cobrar" }));
+
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+    // La action ya volvió pero la página nueva no: la cuota saldada sigue en
+    // pantalla y un segundo toque no puede relanzar el cobro.
+    expect(router.isPending()).toBe(true);
     expect(screen.getByRole("button", { name: "Cobrar" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Omitir" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Cobrar" }));
+    fireEvent.submit(screen.getByLabelText("Monto en CUP").closest("form")!);
     expect(mocks.settleInstallment).toHaveBeenCalledTimes(1);
+    // El relevo de `saving` a `refreshing` no deja ningún pintado con el
+    // botón libre: `disabled` cambió UNA vez (al tocar) y no ha vuelto atrás.
+    flips.push(...observer.takeRecords());
+    observer.disconnect();
+    expect(flips).toHaveLength(1);
+
+    await router.settle({ changed: true });
+
+    // Contrato de «Cuotas pendientes» tras saldar: UN botón, de la cuota
+    // siguiente, libre y con su monto propuesto (no el editado de la anterior).
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cobrar" })).toBeEnabled()
+    );
+    expect(primaryButtons()).toHaveLength(1);
+    expect(screen.getAllByRole("combobox")).toHaveLength(1);
+    expect(screen.getByLabelText("Monto en CUP")).toHaveValue("1000");
+    fireEvent.click(screen.getByRole("button", { name: "Cobrar" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(2));
+    expect(mocks.settleInstallment).toHaveBeenLastCalledWith(
+      expect.objectContaining({ installmentId: "i2" })
+    );
+  });
+
+  // El caso del E2E (1 de 14 corridas): el cobro se guardó pero la página no
+  // trajo la cuota siguiente. Antes los botones se quedaban muertos hasta
+  // recargar a mano; ahora se sueltan cuando el refresco se asienta.
+  it("saldar: si el refresco no trae la cuota siguiente se suelta y el segundo intento recibe la respuesta del servidor", async () => {
+    mocks.settleInstallment
+      .mockResolvedValueOnce(OK)
+      .mockResolvedValueOnce(NOT_PENDING);
+    const router = renderWithRouter();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cobrar" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Cobrar" })).toBeDisabled();
+
+    // Mismos datos, misma key: nadie re-monta el formulario.
+    await router.settle({ changed: false });
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cobrar" })).toBeEnabled()
+    );
+    expect(screen.getByRole("button", { name: "Omitir" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cobrar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "La cuota no está pendiente"
+    );
+    expect(mocks.settleInstallment).toHaveBeenCalledTimes(2);
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Cobrar" })).toBeEnabled();
   });
 
   it("Enter en el monto salda con el monto editado", async () => {
@@ -220,12 +336,9 @@ describe("SettleInstallment", () => {
     expect(screen.getByRole("button", { name: "Omitir" })).toHaveFocus();
   });
 
-  it("confirmar omite la cuota, avisa, refresca y NO se rehabilita", async () => {
-    mocks.skipInstallment.mockResolvedValue({
-      success: true,
-      data: { id: "i1" },
-    });
-    renderForm();
+  it("confirmar omite la cuota, avisa, refresca y sigue bloqueado hasta que llega la cuota siguiente", async () => {
+    mocks.skipInstallment.mockResolvedValue(OK);
+    const router = renderWithRouter();
 
     fireEvent.click(screen.getByRole("button", { name: "Omitir" }));
     fireEvent.click(screen.getByRole("button", { name: "Omitir" }));
@@ -234,8 +347,48 @@ describe("SettleInstallment", () => {
     expect(mocks.skipInstallment).toHaveBeenCalledWith("i1");
     expect(mocks.settleInstallment).not.toHaveBeenCalled();
     expect(mocks.showToast).toHaveBeenCalledWith("Cuota omitida");
+    // Refresco en vuelo: la pregunta sigue ahí y no admite otro toque.
     expect(screen.getByRole("button", { name: "Omitir" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Omitir" }));
+    expect(mocks.skipInstallment).toHaveBeenCalledTimes(1);
+
+    await router.settle({ changed: true });
+
+    // La cuota siguiente trae su formulario normal, sin la pregunta.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cobrar" })).toBeEnabled()
+    );
+    expect(screen.queryByText(/¿Omitir esta cuota\?/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Omitir" })).toBeEnabled();
+  });
+
+  it("omitir: si el refresco no trae nada, la pregunta se suelta y repetir devuelve la respuesta del servidor", async () => {
+    mocks.skipInstallment
+      .mockResolvedValueOnce(OK)
+      .mockResolvedValueOnce(NOT_PENDING);
+    const router = renderWithRouter();
+
+    fireEvent.click(screen.getByRole("button", { name: "Omitir" }));
+    fireEvent.click(screen.getByRole("button", { name: "Omitir" }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+
+    await router.settle({ changed: false });
+
+    // Ni «Omitir» ni «Cancelar» se quedan muertos con la pregunta en pantalla.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Omitir" })).toBeEnabled()
+    );
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Omitir" }));
+
+    // De vuelta al formulario, con el motivo a la vista.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "La cuota no está pendiente"
+    );
+    expect(screen.queryByText(/¿Omitir esta cuota\?/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Cobrar" })).toBeEnabled();
   });
 
   it("si omitir falla (también sin red) vuelve al formulario con el motivo", async () => {

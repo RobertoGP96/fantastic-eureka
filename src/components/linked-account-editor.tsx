@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { FormError } from "@/components/ui/alert";
 import {
   Select,
@@ -14,6 +13,7 @@ import { setDebtAccount } from "@/app/actions/debt-actions";
 import { setPlanAccount } from "@/app/actions/plan-actions";
 import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
+import { useRefresh } from "@/lib/use-refresh";
 
 interface AccountOption {
   id: string;
@@ -42,21 +42,21 @@ export function LinkedAccountEditor({
   currentAccountId: string | null;
   currencyCode: string;
 }) {
-  const router = useRouter();
   const { showToast } = useUI();
+  const { refreshing, refresh } = useRefresh();
   const [value, setValue] = useState(currentAccountId ?? NO_ACCOUNT);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Tras guardar, el selector sigue deshabilitado hasta que el refresco trae
-  // la cuenta nueva por props: ahí se suelta. Se ajusta durante el render (y
-  // no en un efecto) para no pintar un fotograma con el valor viejo; de paso
-  // recoge un cambio de cuenta hecho desde otra pestaña.
+  // El valor sigue a la cuenta que llega por props (tras el refresco, o si se
+  // cambió desde otra pestaña). Se ajusta durante el render (y no en un
+  // efecto) para no pintar un fotograma con el valor viejo. Ya NO es lo que
+  // suelta el selector: antes, si el refresco no traía la cuenta nueva, se
+  // quedaba deshabilitado hasta recargar.
   const [syncedAccountId, setSyncedAccountId] = useState(currentAccountId);
   if (syncedAccountId !== currentAccountId) {
     setSyncedAccountId(currentAccountId);
     setValue(currentAccountId ?? NO_ACCOUNT);
-    setSaving(false);
   }
 
   if (accounts.length === 0) {
@@ -79,17 +79,19 @@ export function LinkedAccountEditor({
         : setPlanAccount({ planId: targetId, accountId })
     );
     if (result.success) {
-      // `saving` sigue en true hasta que llegue el refresco (ver arriba): un
-      // segundo cambio a medias competiría con el primero.
       showToast(accountId ? "Cuenta vinculada" : "Cuenta desvinculada");
-      router.refresh();
+      // El selector sigue deshabilitado mientras la página se refresca
+      // (`refreshing`, ver useRefresh): un segundo cambio a medias competiría
+      // con el primero. Lo suelta el refresco al asentarse, traiga o no la
+      // cuenta nueva (repetir el cambio no hace daño: fija un valor).
+      refresh();
     } else {
       // También ante un fallo de red (runAction): antes el selector se
       // quedaba deshabilitado con una cuenta que no se había guardado.
-      setSaving(false);
       setValue(previous);
       setError(result.error);
     }
+    setSaving(false);
   };
 
   return (
@@ -103,7 +105,7 @@ export function LinkedAccountEditor({
         <Select value={value} onValueChange={(next) => void change(next)}>
           <SelectTrigger
             variant="form"
-            disabled={saving}
+            disabled={saving || refreshing}
             aria-label="Cuenta habitual"
             className="ml-auto max-w-64 min-w-0 flex-1"
           >
