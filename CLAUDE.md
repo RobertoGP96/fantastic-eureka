@@ -84,7 +84,10 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   `closeAndGo(href)` al terminar) y NO llaman a `router.refresh()`: la action
   ya revalida y los datos llegan por props. Los controles EN SITIO de una
   página (no navegan ni cierran nada: `SettleInstallment`,
-  `LinkedAccountEditor` y archivar/activar de `account-manage.tsx`) usan
+  `LinkedAccountEditor`, archivar/activar de `account-manage.tsx` y
+  «Ocultar/Mostrar» de monedas, categorías y denominaciones — esos tres son
+  toggles de verdad: un segundo toque antes de pintar los datos nuevos
+  deshacía el primero) usan
   `useRefresh()` (`src/lib/use-refresh.ts`): `disabled={saving ||
   refreshing}` y, en la rama de éxito, `refresh()` + `setSaving(false)` en
   la misma tanda, de modo que el control solo se suelta cuando la página

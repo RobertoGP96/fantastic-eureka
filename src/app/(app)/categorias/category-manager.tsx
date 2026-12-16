@@ -30,6 +30,7 @@ import {
 import { usePanel } from "@/hooks/use-panel";
 import { type CategoryKind } from "@/lib/domain";
 import { runAction } from "@/lib/run-action";
+import { useRefresh } from "@/lib/use-refresh";
 import { useUI } from "@/lib/ui-store";
 import { KIND_PARAM, NEW_CATEGORY_PANEL } from "./panels";
 
@@ -66,15 +67,22 @@ export function CategoryManager({
   const [deleting, setDeleting] = useState<CategoryItem | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
-  // Cambio de visibilidad en vuelo. Mientras dura, los ⋮ de la columna no se
-  // abren: la fila sigue diciendo «Ocultar» hasta que llegan las props
-  // nuevas, y un segundo toque mandaba otro toggle que deshacía el primero.
+  // Cambio de visibilidad en vuelo y, tras el éxito, el refresco de la
+  // página (`refreshing`, ver useRefresh): mientras dure alguno de los dos,
+  // ningún ⋮ se abre. La action es un toggle de verdad, así que un segundo
+  // toque sobre la fila que aún dice «Ocultar» lo deshacía. Antes el
+  // bloqueo se soltaba al volver la action, cuando la página refrescada
+  // podía seguir en camino.
   const [toggling, setToggling] = useState(false);
+  const { refreshing, refresh } = useRefresh();
+  const toggleBusy = toggling || refreshing;
 
   const toggle = async (id: string) => {
-    if (toggling) return;
+    if (toggleBusy) return;
     setToggling(true);
     const result = await runAction(() => toggleCategory(id));
+    // En la misma tanda: el bloqueo pasa de `toggling` a `refreshing`.
+    if (result.success) refresh();
     setToggling(false);
     showToast(
       result.success
@@ -157,7 +165,7 @@ export function CategoryManager({
                   variant="ghost"
                   className="flex-none"
                   aria-label={`Opciones de ${category.name}`}
-                  disabled={toggling}
+                  disabled={toggleBusy}
                 >
                   <EllipsisVertical />
                 </Button>

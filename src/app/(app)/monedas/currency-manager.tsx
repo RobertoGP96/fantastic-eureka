@@ -18,6 +18,7 @@ import {
   toggleCurrency,
 } from "@/app/actions/currency-actions";
 import { runAction } from "@/lib/run-action";
+import { useRefresh } from "@/lib/use-refresh";
 import { useUI } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
@@ -78,15 +79,22 @@ export function CurrencyManager({
   // pintando su código mientras dura la animación de salida.
   const [newBase, setNewBase] = useState<CurrencyItem | null>(null);
   const [baseOpen, setBaseOpen] = useState(false);
-  // Cambio de visibilidad en vuelo. Mientras dura, ningún ⋮ se abre: la fila
-  // sigue diciendo «Ocultar» hasta que llegan las props nuevas, y un segundo
-  // toque mandaba otro toggle que deshacía el primero.
+  // Cambio de visibilidad en vuelo y, tras el éxito, el refresco de la
+  // página (`refreshing`, ver useRefresh): mientras dure alguno de los dos,
+  // ningún ⋮ se abre. La action es un toggle de verdad, así que un segundo
+  // toque sobre la fila que aún dice «Ocultar» lo deshacía. Antes el
+  // bloqueo se soltaba al volver la action, cuando la página refrescada
+  // podía seguir en camino.
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const { refreshing, refresh } = useRefresh();
+  const toggleBusy = pendingId !== null || refreshing;
 
   const toggle = async (id: string) => {
-    if (pendingId !== null) return;
+    if (toggleBusy) return;
     setPendingId(id);
     const result = await runAction(() => toggleCurrency(id));
+    // En la misma tanda: el bloqueo pasa de `pendingId` a `refreshing`.
+    if (result.success) refresh();
     setPendingId(null);
     showToast(
       result.success
@@ -171,7 +179,7 @@ export function CurrencyManager({
                       variant="ghost"
                       className="flex-none"
                       aria-label={`Opciones de ${currency.code}`}
-                      disabled={pendingId !== null}
+                      disabled={toggleBusy}
                     >
                       <EllipsisVertical />
                     </Button>

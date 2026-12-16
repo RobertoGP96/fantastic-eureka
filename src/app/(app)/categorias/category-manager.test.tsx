@@ -13,8 +13,12 @@ const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
   deleteCategory: vi.fn(),
   toggleCategory: vi.fn(),
+  refresh: vi.fn(),
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: mocks.refresh }),
+}));
 vi.mock("@/lib/ui-store", () => ({
   useUI: () => ({ showToast: mocks.showToast }),
 }));
@@ -50,6 +54,7 @@ vi.mock("@/components/confirm-drawer", () => ({
 vi.mock("@/components/category-form", () => ({ CategoryForm: () => null }));
 
 import { CONNECTION_ERROR } from "@/lib/run-action";
+import { createRouterDouble } from "@/test/router-double";
 import { CategoryManager, type CategoryItem } from "./category-manager";
 
 const CATEGORIES: CategoryItem[] = [
@@ -144,18 +149,36 @@ describe("CategoryManager", () => {
         resolve = done;
       })
     );
-    renderManager();
+    const router = createRouterDouble();
+    mocks.refresh.mockImplementation(router.refresh);
+    render(
+      <router.Page>
+        {() => (
+          <CategoryManager
+            kind="EXPENSE"
+            title="Gastos"
+            categories={CATEGORIES}
+          />
+        )}
+      </router.Page>
+    );
     menu("Compras", "Ocultar");
 
     await waitFor(() => expect(trigger("Compras")).toBeDisabled());
     expect(trigger("Ocio")).toBeDisabled();
     expect(mocks.toggleCategory).toHaveBeenCalledTimes(1);
 
+    // La action vuelve, pero hasta que la página refrescada esté pintada la
+    // fila sigue diciendo «Ocultar»: el bloqueo se mantiene.
     resolve({ success: true, data: { id: "c2", active: false } });
     await waitFor(() =>
       expect(mocks.showToast).toHaveBeenCalledWith("Categoría oculta")
     );
-    expect(trigger("Compras")).toBeEnabled();
+    await waitFor(() => expect(router.isPending()).toBe(true));
+    expect(trigger("Compras")).toBeDisabled();
+
+    await router.settle({ changed: false });
+    await waitFor(() => expect(trigger("Compras")).toBeEnabled());
   });
 
   it("sin red avisa del fallo de conexión y suelta el bloqueo", async () => {

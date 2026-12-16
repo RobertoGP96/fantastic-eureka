@@ -13,8 +13,12 @@ const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
   setBaseCurrency: vi.fn(),
   toggleCurrency: vi.fn(),
+  refresh: vi.fn(),
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: mocks.refresh }),
+}));
 vi.mock("@/lib/ui-store", () => ({
   useUI: () => ({ showToast: mocks.showToast }),
 }));
@@ -46,6 +50,7 @@ vi.mock("@/components/confirm-drawer", () => ({
     ) : null,
 }));
 
+import { createRouterDouble } from "@/test/router-double";
 import {
   CurrencyManager,
   currencyMeta,
@@ -167,24 +172,57 @@ describe("CurrencyManager", () => {
         resolve = done;
       })
     );
-    render(<CurrencyManager currencies={CURRENCIES} />);
+    const router = createRouterDouble();
+    mocks.refresh.mockImplementation(router.refresh);
+    render(
+      <router.Page>
+        {() => <CurrencyManager currencies={CURRENCIES} />}
+      </router.Page>
+    );
+    const usd = () => screen.getByRole("button", { name: "Opciones de USD" });
 
     openMenu("USD");
     fireEvent.click(screen.getByRole("menuitem", { name: "Ocultar" }));
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Opciones de USD" })
-      ).toBeDisabled()
-    );
+    await waitFor(() => expect(usd()).toBeDisabled());
     expect(screen.getByRole("button", { name: "Opciones de MLC" })).toBeDisabled();
     expect(mocks.toggleCurrency).toHaveBeenCalledTimes(1);
 
+    // La action vuelve, pero la página refrescada todavía no está pintada: la
+    // fila sigue diciendo «Ocultar» y un segundo toque lo deshacía.
     resolve({ success: true, data: { id: "usd", active: false } });
     await waitFor(() =>
       expect(mocks.showToast).toHaveBeenCalledWith("Moneda oculta")
     );
-    expect(screen.getByRole("button", { name: "Opciones de USD" })).toBeEnabled();
+    await waitFor(() => expect(router.isPending()).toBe(true));
+    expect(usd()).toBeDisabled();
+
+    await router.settle({ changed: true });
+    await waitFor(() => expect(usd()).toBeEnabled());
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("si el refresco no trae nada, el bloqueo se suelta igual", async () => {
+    mocks.toggleCurrency.mockResolvedValue({
+      success: true,
+      data: { id: "usd", active: false },
+    });
+    const router = createRouterDouble();
+    mocks.refresh.mockImplementation(router.refresh);
+    render(
+      <router.Page>
+        {() => <CurrencyManager currencies={CURRENCIES} />}
+      </router.Page>
+    );
+    const usd = () => screen.getByRole("button", { name: "Opciones de USD" });
+
+    openMenu("USD");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Ocultar" }));
+    await waitFor(() => expect(router.isPending()).toBe(true));
+    expect(usd()).toBeDisabled();
+
+    await router.settle({ changed: false });
+    await waitFor(() => expect(usd()).toBeEnabled());
   });
 
   it("sin red avisa y suelta el bloqueo", async () => {
@@ -197,6 +235,8 @@ describe("CurrencyManager", () => {
 
     await waitFor(() => expect(mocks.showToast).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("button", { name: "Opciones de MLC" })).toBeEnabled();
+    // Un fallo no refresca: no hay nada nuevo que esperar.
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
   it("«Hacer base» pide confirmación antes de cambiar nada", async () => {
