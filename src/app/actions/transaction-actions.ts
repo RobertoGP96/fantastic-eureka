@@ -27,6 +27,10 @@ function revalidateDebtPaths({ debtIds, planIds }: MovementTouched) {
     revalidatePath("/mensualidades");
     for (const id of planIds) revalidatePath(`/mensualidades/${id}`);
   }
+  // La lista y la ficha de contactos pintan el pendiente por persona y sus
+  // «Movimientos recientes»: editar o borrar un abono también los cambia.
+  revalidatePath("/contactos");
+  revalidatePath("/(app)/contactos/[id]", "page");
 }
 
 export async function registerIncomeExpense(

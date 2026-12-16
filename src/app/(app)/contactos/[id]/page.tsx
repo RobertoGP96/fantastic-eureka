@@ -1,5 +1,11 @@
 import { notFound } from "next/navigation";
-import { CalendarClock, NotebookPen, Phone, Plus } from "lucide-react";
+import {
+  CalendarClock,
+  MessageCircle,
+  NotebookPen,
+  Phone,
+  Plus,
+} from "lucide-react";
 import { ContactForm } from "@/components/contact-form";
 import { SplitLayout } from "@/components/content-grid";
 import { ClosedDebtRow, DebtCard } from "@/components/debt-card";
@@ -12,6 +18,7 @@ import { PlanForm } from "@/components/plan-form";
 import { ScreenHeader } from "@/components/screen-header";
 import { Section } from "@/components/section";
 import { StatGrid } from "@/components/stat-card";
+import { TxList } from "@/components/tx-list";
 import {
   TotalsStatCard,
   loneStatClass,
@@ -28,8 +35,12 @@ import {
   toDebtCard,
   toPlanCard,
 } from "@/lib/debt-cards";
+import { compareDebtsByUrgency } from "@/lib/debts-core";
 import { loadDebtFormOptions } from "@/lib/form-options";
 import { comparePlansByUrgency } from "@/lib/plans-core";
+import { toTxRow } from "@/lib/tx-rows";
+import { cn } from "@/lib/utils";
+import { telHref, whatsappHref } from "../contact-view";
 import { ContactActionsMenu } from "./contact-actions-menu";
 import { MergeContactForm } from "./merge-contact-form";
 import {
@@ -45,6 +56,9 @@ export const dynamic = "force-dynamic";
 const LIST = "divide-y divide-line-2 overflow-hidden";
 // Tesela de icono de la tarjeta de datos.
 const INFO_ICON = "flex size-9 flex-none items-center justify-center rounded-xl";
+
+// Cuántos movimientos recientes se listan en la ficha.
+const RECENT_MOVEMENTS = 20;
 
 /** «2 deudas abiertas», «1 mensualidad»… */
 const countLabel = (count: number, one: string, many: string) =>
@@ -63,7 +77,7 @@ export default async function ContactoDetallePage({
   });
   if (!contact) notFound();
 
-  const [debtRows, planRows, formOptions] = await Promise.all([
+  const [debtRows, planRows, formOptions, movements] = await Promise.all([
     prisma.debt.findMany({
       where: { userId: user.id, contactId: contact.id },
       include: DEBT_CARD_INCLUDE,
@@ -79,11 +93,46 @@ export default async function ContactoDetallePage({
       orderBy: { createdAt: "desc" },
     }),
     loadDebtFormOptions(user.id),
+    // El dinero que de verdad se movió con esta persona: abonos a sus deudas
+    // y cuotas de sus mensualidades (misma condición que la consulta de
+    // planes). Un movimiento cuya deuda se eliminó pierde el vínculo y deja
+    // de salir aquí; sigue en la cuenta.
+    prisma.transaction.findMany({
+      where: {
+        userId: user.id,
+        OR: [
+          { debtPayment: { debt: { contactId: contact.id } } },
+          {
+            installment: {
+              plan: {
+                OR: [
+                  { contactId: contact.id },
+                  { debt: { contactId: contact.id } },
+                ],
+              },
+            },
+          },
+        ],
+      },
+      include: {
+        account: { select: { name: true } },
+        counterAccount: { select: { name: true } },
+        currency: { select: { code: true, decimalPlaces: true } },
+        counterCurrency: { select: { code: true, decimalPlaces: true } },
+        category: { select: { name: true } },
+      },
+      // Del más reciente al más antiguo, tal cual sale: no se invierte.
+      orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
+      take: RECENT_MOVEMENTS,
+    }),
   ]);
 
   const debts = debtRows.map(toDebtCard);
   const plans = planRows.map(toPlanCard);
-  const openDebts = debts.filter((debt) => debt.status === "OPEN");
+  // Mismo orden que /deudas: la cuota más cercana (o vencida) primero.
+  const openDebts = debts
+    .filter((debt) => debt.status === "OPEN")
+    .sort(compareDebtsByUrgency);
   const closedDebts = debts.filter((debt) => debt.status !== "OPEN");
   const activePlans = plans
     .filter((plan) => plan.active)
@@ -107,6 +156,12 @@ export default async function ContactoDetallePage({
   const receivableTotals = totalsFor((b) => b.receivableMinor);
   const payableTotals = totalsFor((b) => b.payableMinor);
   const loneStat = loneStatClass(receivableTotals, payableTotals);
+
+  const txRows = movements.map((tx) => toTxRow(tx));
+  // null si el teléfono guardado no tiene cifras (texto libre): se muestra,
+  // pero sin enlace — un `tel:` vacío no llama a nadie.
+  const callHref = contact.phone ? telHref(contact.phone) : null;
+  const whatsapp = contact.phone ? whatsappHref(contact.phone) : null;
 
   const self = { id: contact.id, name: contact.name };
   const others = formOptions.contacts.filter((c) => c.id !== contact.id);
@@ -167,16 +222,24 @@ export default async function ContactoDetallePage({
           asideFirst
           aside={
             <Card className="flex flex-col gap-3">
-              {contact.phone ? (
+              {contact.phone && callHref ? (
                 <a
-                  href={`tel:${contact.phone.replace(/[^\d+]/g, "")}`}
-                  className="flex items-center gap-3 text-sm font-medium text-brand-ink hover:text-brand-mid"
+                  href={callHref}
+                  aria-label={`Llamar al ${contact.phone}`}
+                  className="flex items-center gap-3 rounded-xl text-sm font-medium text-brand-ink hover:text-brand-mid focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <span className={`${INFO_ICON} bg-chip`}>
                     <Phone className="size-4" />
                   </span>
                   <span className="min-w-0 truncate">{contact.phone}</span>
                 </a>
+              ) : contact.phone ? (
+                <div className="flex items-center gap-3 text-sm text-ink-soft">
+                  <span className={`${INFO_ICON} bg-subtle`}>
+                    <Phone className="size-4" />
+                  </span>
+                  <span className="min-w-0 truncate">{contact.phone}</span>
+                </div>
               ) : (
                 <div className="flex items-center gap-3 text-sm text-muted">
                   <span className={`${INFO_ICON} bg-subtle`}>
@@ -184,6 +247,21 @@ export default async function ContactoDetallePage({
                   </span>
                   Sin teléfono
                 </div>
+              )}
+              {whatsapp && (
+                // Alineado con el texto del teléfono (tesela de 36 + hueco).
+                <a
+                  href={whatsapp}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "ml-12 self-start"
+                  )}
+                >
+                  <MessageCircle className="size-3.5" />
+                  WhatsApp
+                </a>
               )}
               {contact.note && (
                 <div className="flex items-start gap-3 text-sm text-ink-soft">
@@ -252,6 +330,15 @@ export default async function ContactoDetallePage({
                       <EndedPlanRow key={plan.id} plan={plan} hideContact />
                     ))}
                   </Card>
+                </Section>
+              )}
+
+              {txRows.length > 0 && (
+                <Section
+                  title="Movimientos recientes"
+                  description="Abonos y cuotas registrados con este contacto."
+                >
+                  <TxList rows={txRows} />
                 </Section>
               )}
             </>

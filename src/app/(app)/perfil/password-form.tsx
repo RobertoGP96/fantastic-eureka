@@ -62,27 +62,26 @@ export function PasswordForm() {
           />
         </Field>
 
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Nueva">
-            <Input
-              type="password"
-              value={next}
-              onChange={(e) => setNext(e.target.value)}
-              placeholder="Mínimo 8"
-              autoComplete="new-password"
-              required
-            />
-          </Field>
-          <Field label="Repetir">
-            <Input
-              type="password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
-          </Field>
-        </div>
+        {/* En una columna: con los rótulos completos («Nueva contraseña»,
+            «Repetir contraseña») dos campos por fila no caben a 375 px. */}
+        <Field label="Nueva contraseña" hint="Mínimo 8 caracteres">
+          <Input
+            type="password"
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            autoComplete="new-password"
+            required
+          />
+        </Field>
+        <Field label="Repetir contraseña">
+          <Input
+            type="password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            autoComplete="new-password"
+            required
+          />
+        </Field>
 
         <FormError>{error}</FormError>
       </FormDrawerBody>

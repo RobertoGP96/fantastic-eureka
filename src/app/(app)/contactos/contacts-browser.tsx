@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Phone, Search, X } from "lucide-react";
+import { CalendarClock, Phone, Search, X } from "lucide-react";
 import { EntityAvatar } from "@/components/entity-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { filterContacts } from "@/lib/contacts-core";
+import type { DueTone } from "@/lib/plans-core";
+import { searchContacts } from "./contact-view";
 
 export interface ContactRow {
   id: string;
@@ -18,45 +19,67 @@ export interface ContactRow {
   payable: string[];
   openDebts: number;
   activePlans: number;
+  /**
+   * Próxima cuota de sus mensualidades activas, YA resuelta en el servidor
+   * («En 3 días» + tono): aquí, en el navegador, «hoy» podría ser otro día.
+   */
+  due: { label: string; tone: DueTone } | null;
 }
 
-/** Lista de contactos con buscador (filtra en el cliente, sin ir al servidor). */
-export function ContactsBrowser({ contacts }: { contacts: ContactRow[] }) {
+/**
+ * Lista de contactos con buscador (filtra en el cliente, sin ir al servidor).
+ * `toolbar` es el filtro «Todos / Me deben / Les debo», que sí vive en la URL
+ * y lo pinta la página.
+ */
+export function ContactsBrowser({
+  contacts,
+  toolbar,
+}: {
+  contacts: ContactRow[];
+  toolbar?: ReactNode;
+}) {
   const [query, setQuery] = useState("");
   const visible = useMemo(
-    () => filterContacts(contacts, query),
+    () => searchContacts(contacts, query),
     [contacts, query]
   );
 
   return (
     <>
-      <label className="relative block md:max-w-sm">
-        <span className="sr-only">Buscar contacto</span>
-        <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted" />
-        <Input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Buscar por nombre o teléfono"
-          autoComplete="off"
-          className="px-10 [&::-webkit-search-cancel-button]:hidden"
-        />
-        {query && (
-          <button
-            type="button"
-            aria-label="Borrar búsqueda"
-            onClick={() => setQuery("")}
-            className="absolute top-1/2 right-1.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted transition-colors hover:bg-subtle hover:text-heading focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dense:size-7"
-          >
-            <X className="size-4" />
-          </button>
-        )}
-      </label>
+      {/* En móvil, filtro y buscador apilados; con sitio, en una fila. */}
+      <div className="flex flex-col gap-3 @2xl/main:flex-row @2xl/main:items-center @2xl/main:justify-between">
+        {toolbar}
+        <label className="relative block @2xl/main:w-full @2xl/main:max-w-sm">
+          <span className="sr-only">Buscar contacto</span>
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted" />
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar por nombre o teléfono"
+            autoComplete="off"
+            className="px-10 [&::-webkit-search-cancel-button]:hidden"
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label="Borrar búsqueda"
+              onClick={() => setQuery("")}
+              className="absolute top-1/2 right-1.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted transition-colors hover:bg-subtle hover:text-heading focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dense:size-7"
+            >
+              <X className="size-4" />
+            </button>
+          )}
+        </label>
+      </div>
 
       {visible.length === 0 ? (
-        <Card className="py-6 text-center text-sm text-muted">
-          Ningún contacto coincide con «{query.trim()}».
-        </Card>
+        // role=status: quien no ve la lista se entera de que se quedó vacía.
+        <div role="status">
+          <Card className="py-6 text-center text-sm text-muted">
+            Ningún contacto coincide con «{query.trim()}».
+          </Card>
+        </div>
       ) : (
         // UNA tarjeta con una fila por contacto.
         <Card padding="none" className="divide-y divide-line-2 overflow-hidden">
@@ -71,13 +94,22 @@ export function ContactsBrowser({ contacts }: { contacts: ContactRow[] }) {
 
 function ContactRowLink({ contact }: { contact: ContactRow }) {
   const hasBalance = contact.receivable.length + contact.payable.length > 0;
-  // El color del avatar resume el saldo: me debe / le debo / nada pendiente.
+  // El color del avatar resume el saldo con el mapa de tonos de toda la app:
+  // verde = me debe, acento = le debo, gris = nada pendiente (el ámbar queda
+  // para los avisos de vencimiento). La dirección va además en TEXTO en los
+  // badges («Te debe» / «Le debes»).
   const tone =
     contact.receivable.length > 0
       ? "ok"
       : contact.payable.length > 0
-        ? "warn"
+        ? "brand"
         : "neutral";
+  const openDebts =
+    contact.openDebts > 0
+      ? `${contact.openDebts} deuda${
+          contact.openDebts === 1 ? " abierta" : "s abiertas"
+        }`
+      : null;
 
   return (
     // En móvil, quién arriba y los saldos debajo (alineados con el nombre);
@@ -92,10 +124,19 @@ function ContactRowLink({ contact }: { contact: ContactRow }) {
           <div className="truncate text-sm font-medium text-heading">
             {contact.name}
           </div>
-          {contact.phone && (
-            <div className="flex items-center gap-1 text-xs text-muted">
-              <Phone className="size-3 flex-none" />
-              <span className="truncate">{contact.phone}</span>
+          {(contact.phone || openDebts) && (
+            <div className="flex min-w-0 items-center gap-1 text-xs text-muted">
+              {contact.phone && (
+                <>
+                  <Phone className="size-3 flex-none" />
+                  <span className="truncate">{contact.phone}</span>
+                </>
+              )}
+              {openDebts && (
+                <span className="flex-none">
+                  {contact.phone ? `· ${openDebts}` : openDebts}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -108,10 +149,17 @@ function ContactRowLink({ contact }: { contact: ContactRow }) {
           </Badge>
         ))}
         {contact.payable.map((amount) => (
-          <Badge key={`p-${amount}`} variant="warn">
+          <Badge key={`p-${amount}`} variant="accent">
             Le debes {amount}
           </Badge>
         ))}
+        {contact.due && (
+          // Mismo badge que la fila de una deuda (texto en UN solo nodo).
+          <Badge variant={contact.due.tone} className="whitespace-normal">
+            <CalendarClock className="size-3 flex-none" />
+            {`Próxima cuota · ${contact.due.label}`}
+          </Badge>
+        )}
         {contact.activePlans > 0 && (
           <Badge variant="neutral">
             {contact.activePlans} mensualidad

@@ -392,8 +392,8 @@ model AccountShare {
 // ── Sincronización con la app móvil (Changebox Android) ─────────────────────
 // Lápida de un borrado: el pull incremental la entrega para que el móvil
 // borre la fila local. Solo se registran los borrados RAÍZ (cuenta, grupo,
-// categoría, denominación, movimiento, deuda, plan); los hijos caen en el
-// móvil por las mismas cascadas que aquí.
+// categoría, denominación, movimiento, deuda, plan, contacto); los hijos
+// caen en el móvil por las mismas cascadas que aquí.
 model SyncTombstone {
   id         String   @id @default(cuid())
   userId     String

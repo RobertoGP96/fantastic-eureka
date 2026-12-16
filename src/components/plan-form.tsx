@@ -80,6 +80,11 @@ export function PlanForm({
     if (selected && selected.currencyId !== value) setAccountId(NO_ACCOUNT);
   };
 
+  // Un pago único no «termina» en ninguna fecha: el campo se esconde y su
+  // valor no se envía (si no, el detalle mostraba un KPI «Termina» para una
+  // sola cuota).
+  const recurring = frequency !== "ONCE";
+
   const contact = fixedContact
     ? ({ kind: "existing", ...fixedContact } as const)
     : resolveContactInput(contactText, contacts);
@@ -99,7 +104,8 @@ export function PlanForm({
         amount,
         frequency,
         firstDueAt: new Date(`${firstDueAt}T12:00:00`),
-        endAt: endAt ? new Date(`${endAt}T12:00:00`) : undefined,
+        endAt:
+          recurring && endAt ? new Date(`${endAt}T12:00:00`) : undefined,
       })
     );
     if (result.success) {
@@ -223,14 +229,16 @@ export function PlanForm({
           </Field>
         </div>
 
-        <Field label="Termina el (opcional)">
-          <Input
-            type="date"
-            value={endAt}
-            min={firstDueAt}
-            onChange={(e) => setEndAt(e.target.value)}
-          />
-        </Field>
+        {recurring && (
+          <Field label="Termina el (opcional)">
+            <Input
+              type="date"
+              value={endAt}
+              min={firstDueAt}
+              onChange={(e) => setEndAt(e.target.value)}
+            />
+          </Field>
+        )}
 
         <FormError>{error}</FormError>
       </FormDrawerBody>

@@ -1,8 +1,9 @@
 // Lógica pura de mensualidades (planes de cuotas): equivalencia mensual entre
-// frecuencias, urgencia de vencimiento y compromiso por moneda.
+// frecuencias, urgencia de vencimiento, compromiso por moneda, contacto
+// efectivo de un plan y destino de sus cuotas.
 // Sin Prisma ni React — se testea en plans-core.test.ts.
 
-import type { Frequency } from "@/lib/domain";
+import type { Frequency, PlanKind } from "@/lib/domain";
 
 /** Repeticiones al año de cada frecuencia. ONCE no es recurrente. */
 const PER_YEAR: Record<Frequency, number> = {
@@ -102,4 +103,50 @@ export function comparePlansByUrgency(
     return a.nextDueAt ? -1 : 1;
   }
   return a.description.localeCompare(b.description, "es");
+}
+
+/**
+ * Nombre del contacto de un plan: el suyo o, si cuelga de una deuda, el de
+ * esa deuda (un plan de deuda puede no llevar contacto propio). null = «Sin
+ * contacto».
+ */
+export function planContactName(plan: {
+  contact?: { name: string } | null;
+  debt?: { contact: { name: string } } | null;
+}): string | null {
+  return plan.contact?.name ?? plan.debt?.contact.name ?? null;
+}
+
+/** Id del contacto efectivo de un plan, con la misma regla que el nombre. */
+export function planContactId(plan: {
+  contactId?: string | null;
+  debt?: { contactId: string } | null;
+}): string | null {
+  return plan.contactId ?? plan.debt?.contactId ?? null;
+}
+
+/** Destino de una cuota: la deuda si el plan cuelga de una, si no la mensualidad. */
+export function installmentHref(plan: {
+  id: string;
+  debtId: string | null;
+}): string {
+  return plan.debtId ? `/deudas/${plan.debtId}` : `/mensualidades/${plan.id}`;
+}
+
+/**
+ * Próximos planes por urgencia: filtra por tipo (null = todos), descarta los
+ * que no tienen cuota pendiente, ordena con comparePlansByUrgency y recorta.
+ * No muta la lista recibida (suele venir de un loader con cache()).
+ */
+export function upcomingPlans<T extends UrgencySortable & { kind: string }>(
+  plans: readonly T[],
+  kind: PlanKind | null,
+  limit: number
+): T[] {
+  return plans
+    .filter(
+      (plan) => plan.nextDueAt !== null && (kind === null || plan.kind === kind)
+    )
+    .sort(comparePlansByUrgency)
+    .slice(0, Math.max(0, limit));
 }

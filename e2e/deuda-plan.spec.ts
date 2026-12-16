@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import { createCashAccount, selectOption, uniqueSuffix } from "./helpers";
 
 // Flujo 4: deuda por cobrar con plan mensual. La primera cuota (vence hoy)

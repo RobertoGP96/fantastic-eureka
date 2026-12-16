@@ -45,7 +45,7 @@ export interface CategoryItem {
  * Columna con las categorías de UN tipo (gastos o ingresos): una tarjeta con
  * filas divididas. Crear se hace en el drawer de la página
  * (`NewCategoryDrawer`); renombrar y eliminar, en drawers propios de la
- * columna. Ocultar/activar es de un toque, en el ⋮.
+ * columna. Ocultar/mostrar es de un toque, en el ⋮.
  */
 export function CategoryManager({
   kind,
@@ -66,12 +66,20 @@ export function CategoryManager({
   const [deleting, setDeleting] = useState<CategoryItem | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  // Cambio de visibilidad en vuelo. Mientras dura, los ⋮ de la columna no se
+  // abren: la fila sigue diciendo «Ocultar» hasta que llegan las props
+  // nuevas, y un segundo toque mandaba otro toggle que deshacía el primero.
+  const [toggling, setToggling] = useState(false);
+
   const toggle = async (id: string) => {
+    if (toggling) return;
+    setToggling(true);
     const result = await runAction(() => toggleCategory(id));
+    setToggling(false);
     showToast(
       result.success
         ? result.data.active
-          ? "Categoría activada"
+          ? "Categoría visible"
           : "Categoría oculta"
         : result.error
     );
@@ -149,6 +157,7 @@ export function CategoryManager({
                   variant="ghost"
                   className="flex-none"
                   aria-label={`Opciones de ${category.name}`}
+                  disabled={toggling}
                 >
                   <EllipsisVertical />
                 </Button>
@@ -165,7 +174,7 @@ export function CategoryManager({
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => void toggle(category.id)}>
                   {category.active ? <EyeOff /> : <Eye />}
-                  {category.active ? "Ocultar" : "Activar"}
+                  {category.active ? "Ocultar" : "Mostrar"}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   variant="destructive"

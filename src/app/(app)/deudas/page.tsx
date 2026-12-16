@@ -14,12 +14,15 @@ import {
   loneStatClass,
   type CurrencyTotal,
 } from "@/components/totals-stat-card";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SegmentedLinks } from "@/components/ui/segmented";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
+import { daysUntil } from "@/lib/dates";
 import { DEBT_CARD_INCLUDE, toDebtCard } from "@/lib/debt-cards";
+import { compareDebtsByUrgency, pendingByCurrency } from "@/lib/debts-core";
 import { type DebtDirection } from "@/lib/domain";
 import { loadDebtFormOptions } from "@/lib/form-options";
 
@@ -65,28 +68,33 @@ export default async function DeudasPage({
   const visible = direction
     ? all.filter((debt) => debt.direction === direction)
     : all;
-  const open = visible.filter((debt) => debt.status === "OPEN");
+  // Abiertas por urgencia (cuota vencida o más próxima primero, luego mayor
+  // pendiente): antes iban por fecha de alta y una deuda con la cuota vencida
+  // podía quedar debajo de otras más nuevas. El historial conserva el orden
+  // de la consulta (la más reciente arriba).
+  const open = visible
+    .filter((debt) => debt.status === "OPEN")
+    .sort(compareDebtsByUrgency);
   const closed = visible.filter((debt) => debt.status !== "OPEN");
 
   // Pendiente por moneda de TODAS las deudas abiertas de una dirección, de
   // mayor a menor.
-  const totalsFor = (wanted: DebtDirection): CurrencyTotal[] => {
-    const totals = new Map<string, CurrencyTotal>();
-    for (const debt of allOpen) {
-      if (debt.direction !== wanted) continue;
-      const entry = totals.get(debt.currencyId);
-      if (entry) entry.amountMinor += debt.remainingMinor;
-      else
-        totals.set(debt.currencyId, {
-          amountMinor: debt.remainingMinor,
-          currency: debt.currency,
-        });
-    }
-    return [...totals.values()].sort((a, b) => b.amountMinor - a.amountMinor);
-  };
+  const currencyById = new Map(
+    all.map((debt) => [debt.currencyId, debt.currency])
+  );
+  const totalsFor = (wanted: DebtDirection): CurrencyTotal[] =>
+    pendingByCurrency(allOpen, wanted).flatMap((total) => {
+      const currency = currencyById.get(total.currencyId);
+      return currency ? [{ amountMinor: total.amountMinor, currency }] : [];
+    });
   const receivableTotals = totalsFor("RECEIVABLE");
   const payableTotals = totalsFor("PAYABLE");
   const loneStat = loneStatClass(receivableTotals, payableTotals);
+  // Como los KPIs, sobre TODAS las abiertas: no depende del filtro.
+  const overdueCount = allOpen.filter(
+    (debt) => debt.nextDueAt !== null && daysUntil(debt.nextDueAt) < 0
+  ).length;
+  const directionLabel = direction === "PAYABLE" ? "por pagar" : "por cobrar";
 
   return (
     <Page>
@@ -102,7 +110,11 @@ export default async function DeudasPage({
             Nueva deuda
           </PanelButton>
         }
-      />
+      >
+        {overdueCount > 0 && (
+          <Badge variant="danger">{overdueCount} con cuota vencida</Badge>
+        )}
+      </ScreenHeader>
 
       <PageBody>
         <DebtsTabs current="/deudas" />
@@ -153,17 +165,22 @@ export default async function DeudasPage({
 
             {visible.length === 0 ? (
               <Card className="py-6 text-center text-sm text-muted">
-                No hay deudas{" "}
-                {direction === "PAYABLE" ? "por pagar" : "por cobrar"}.
+                No hay deudas {directionLabel}.
+              </Card>
+            ) : open.length === 0 ? (
+              // Hay filas, pero todas cerradas: sin este aviso la página
+              // saltaba del filtro directamente al «Historial».
+              <Card className="py-6 text-center text-sm text-muted">
+                {direction
+                  ? `Ninguna deuda ${directionLabel} sigue abierta.`
+                  : "Todas tus deudas están saldadas o canceladas."}
               </Card>
             ) : (
-              open.length > 0 && (
-                <Card padding="none" className={LIST}>
-                  {open.map((debt) => (
-                    <DebtCard key={debt.id} debt={debt} />
-                  ))}
-                </Card>
-              )
+              <Card padding="none" className={LIST}>
+                {open.map((debt) => (
+                  <DebtCard key={debt.id} debt={debt} />
+                ))}
+              </Card>
             )}
           </>
         )}

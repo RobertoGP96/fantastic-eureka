@@ -8,6 +8,7 @@ import {
   type ActivityMap,
 } from "@/lib/activity-map";
 import { latestRatesByCurrency } from "@/lib/balances";
+import { openDebtsOverview } from "@/lib/debts";
 import { convertMinor } from "@/lib/money";
 import {
   buildMonthlySeries,
@@ -57,13 +58,9 @@ export async function dashboardMetrics(
         category: { select: { name: true } },
       },
     }),
-    prisma.debt.findMany({
-      where: { userId, status: "OPEN" },
-      include: {
-        currency: { select: { id: true, code: true, decimalPlaces: true } },
-        payments: { select: { amountMinor: true } },
-      },
-    }),
+    // cache(): Inicio pide las mismas deudas abiertas para sus gadgets y el
+    // personalizador, y todos comparten esta única consulta. No se muta.
+    openDebtsOverview(userId),
   ]);
 
   const { series, missingRates } = buildMonthlySeries(
@@ -95,8 +92,7 @@ export async function dashboardMetrics(
   let receivableMinor = 0;
   let payableMinor = 0;
   for (const debt of openDebts) {
-    const paid = debt.payments.reduce((acc, p) => acc + p.amountMinor, 0);
-    let remaining = debt.totalMinor - paid;
+    let remaining = debt.remainingMinor;
     if (remaining <= 0) continue;
     if (debt.currency.id !== base.id) {
       const rate = rates.get(debt.currency.id);

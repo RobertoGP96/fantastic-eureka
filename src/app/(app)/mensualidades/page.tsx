@@ -31,11 +31,9 @@ import {
   comparePlansByUrgency,
   monthlyCommitmentByCurrency,
 } from "@/lib/plans-core";
+import { NEW_PLAN_PANEL } from "./panels";
 
 export const dynamic = "force-dynamic";
-
-/** Nombre del drawer de alta (`/mensualidades#panel=nueva-mensualidad`). */
-const NEW_PLAN_PANEL = "nueva-mensualidad";
 
 const FILTERS = [
   { value: "todas", label: "Todas", href: "/mensualidades" },
@@ -170,19 +168,27 @@ export default async function MensualidadesPage({
                 No hay mensualidades{" "}
                 {kindFilter === "PAY" ? "que pagues" : "que cobres"}.
               </Card>
+            ) : active.length === 0 ? (
+              // Hay filas, pero todas finalizadas: sin este aviso la página
+              // saltaba del filtro directamente a «Finalizadas».
+              <Card className="py-6 text-center text-sm text-muted">
+                {kindFilter === "PAY"
+                  ? "Las que pagabas ya están finalizadas."
+                  : kindFilter === "COLLECT"
+                    ? "Las que cobrabas ya están finalizadas."
+                    : "Todas tus mensualidades están finalizadas."}
+              </Card>
             ) : (
-              active.length > 0 && (
-                <Card padding="none" className={LIST}>
-                  {active.map((plan) => (
-                    <PlanCard
-                      key={plan.id}
-                      plan={plan}
-                      accounts={formOptions.accounts}
-                      settleColumn={settleColumn}
-                    />
-                  ))}
-                </Card>
-              )
+              <Card padding="none" className={LIST}>
+                {active.map((plan) => (
+                  <PlanCard
+                    key={plan.id}
+                    plan={plan}
+                    accounts={formOptions.accounts}
+                    settleColumn={settleColumn}
+                  />
+                ))}
+              </Card>
             )}
           </>
         )}

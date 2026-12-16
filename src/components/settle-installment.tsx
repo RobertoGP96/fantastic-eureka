@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import { Wallet } from "lucide-react";
+import { ConfirmDrawer } from "@/components/confirm-drawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -16,7 +16,9 @@ import {
   settleInstallment,
   skipInstallment,
 } from "@/app/actions/plan-actions";
+import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
+import { useRefresh } from "@/lib/use-refresh";
 
 interface AccountOption {
   id: string;
@@ -28,6 +30,19 @@ interface AccountOption {
  * debajo, monto + acciones. Se incrusta en filas de lista y en tarjetas
  * estrechas, así que no trae marco propio ni depende del ancho de la página:
  * quien lo monta decide dónde va y cuánto mide.
+ *
+ * Tras saldar u omitir, los botones siguen deshabilitados mientras la página
+ * se refresca (`useRefresh`): si se rehabilitaran antes, un segundo toque
+ * respondía «La cuota no está pendiente» con la cuota vieja aún en pantalla.
+ * Quien lo monta le pone `key` por cuota, cuenta vinculada y monto propuesto
+ * para que la cuota siguiente llegue con su propio formulario; la key NO es
+ * lo que suelta los botones — si el refresco no trae la cuota nueva se
+ * sueltan igual y el segundo intento recibe esa respuesta del servidor, en
+ * vez de quedarse muertos hasta recargar.
+ *
+ * Contrato de los tests E2E: en su estado normal pinta UN combobox (o
+ * ninguno, con cuenta vinculada) y UN botón «Cobrar»/«Pagar». La
+ * confirmación de «Omitir» es un drawer (portal): no añade nada aquí dentro.
  */
 export function SettleInstallment({
   installmentId,
@@ -36,6 +51,7 @@ export function SettleInstallment({
   currencyCode,
   kind,
   defaultAccountId,
+  label,
 }: {
   installmentId: string;
   accounts: AccountOption[];
@@ -43,9 +59,14 @@ export function SettleInstallment({
   currencyCode: string;
   kind: string;
   defaultAccountId?: string | null;
+  /**
+   * De qué es la cuota (descripción de la mensualidad). Da nombre accesible
+   * al grupo cuando hay varios formularios iguales en una lista.
+   */
+  label?: string;
 }) {
-  const router = useRouter();
   const { showToast } = useUI();
+  const { refreshing, refresh } = useRefresh();
   // Cuenta vinculada al plan/deuda (si sigue disponible): cuando existe, el
   // selector se guarda tras un «Cambiar» — el caso normal es cobrar/pagar
   // desde ella y no hace falta volver a elegirla en cada cuota.
@@ -55,44 +76,68 @@ export function SettleInstallment({
   );
   const [picking, setPicking] = useState(!linked);
   const [amount, setAmount] = useState(defaultAmount);
+  const [confirmingSkip, setConfirmingSkip] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const settle = async () => {
-    setSaving(true);
-    setError(null);
-    const result = await settleInstallment({
-      installmentId,
-      accountId,
-      amount: amount.trim() || undefined,
-    });
-    setSaving(false);
-    if (result.success) {
-      showToast(kind === "COLLECT" ? "Cobro registrado" : "Pago registrado");
-      router.refresh();
-    } else {
-      setError(result.error);
+  // «Cambiar» desaparece al pulsarlo (deja paso al selector): sin esto el
+  // foco del teclado se perdía en <body>. El selector lo recoge al montarse.
+  const focusPicker = useRef(false);
+  const takeFocus = (node: HTMLElement | null) => {
+    if (node && focusPicker.current) {
+      focusPicker.current = false;
+      node.focus();
     }
   };
 
-  const skip = async () => {
+  const collect = kind === "COLLECT";
+  // Bloqueo de todas las acciones: la action en vuelo (`saving`) y, tras el
+  // éxito, el refresco de la página (`refreshing`).
+  const busy = saving || refreshing;
+  const canSettle = !busy && accountId !== "" && amount.trim() !== "";
+
+  const settle = async () => {
+    if (!canSettle) return;
     setSaving(true);
     setError(null);
-    const result = await skipInstallment(installmentId);
-    setSaving(false);
+    const result = await runAction(() =>
+      settleInstallment({
+        installmentId,
+        accountId,
+        amount: amount.trim() || undefined,
+      })
+    );
     if (result.success) {
-      showToast("Cuota omitida");
-      router.refresh();
+      showToast(collect ? "Cobro registrado" : "Pago registrado");
+      // El bloqueo pasa de `saving` a `refreshing` en esta misma tanda y
+      // solo lo suelta el refresco al asentarse (ver useRefresh).
+      refresh();
     } else {
+      // También ante un fallo de red (runAction): antes el await rechazaba y
+      // los dos botones se quedaban deshabilitados hasta recargar.
       setError(result.error);
     }
+    setSaving(false);
+  };
+
+  // Lo llama el drawer de confirmación: devuelve el motivo para mostrarlo
+  // allí mismo (y dejarlo abierto) o null si la cuota quedó omitida.
+  const skip = async () => {
+    setError(null);
+    const result = await runAction(() => skipInstallment(installmentId));
+    if (!result.success) return result.error;
+    showToast("Cuota omitida");
+    setConfirmingSkip(false);
+    // Mismo relevo que al saldar: el formulario de debajo sigue bloqueado
+    // hasta que llega la cuota siguiente.
+    refresh();
+    return null;
   };
 
   if (accounts.length === 0) {
     return (
       <p className="text-xs text-muted">
         Crea una cuenta en {currencyCode} para registrar el{" "}
-        {kind === "COLLECT" ? "cobro" : "pago"}.
+        {collect ? "cobro" : "pago"}.
       </p>
     );
   }
@@ -101,12 +146,26 @@ export function SettleInstallment({
     accounts.find((account) => account.id === accountId)?.name ?? "";
 
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      role="group"
+      aria-label={label ? `Cuota de ${label}` : "Saldar cuota"}
+      className="flex flex-col gap-2"
+    >
       {picking ? (
-        // Es el ÚNICO combobox del componente: los tests E2E lo localizan por
-        // rol dentro de la sección «Cuotas pendientes».
+        // Es el ÚNICO combobox del componente: los tests E2E lo localizan
+        // por rol dentro de la sección «Cuotas pendientes». Va fuera del
+        // <form> a propósito: dentro, Radix añade un <select> nativo.
         <Select value={accountId} onValueChange={setAccountId}>
-          <SelectTrigger variant="form" aria-label="Cuenta" className="w-full">
+          <SelectTrigger
+            ref={takeFocus}
+            variant="form"
+            aria-label={
+              collect
+                ? "Cuenta en la que entra el cobro"
+                : "Cuenta de la que sale el pago"
+            }
+            className="w-full"
+          >
             <span className="flex min-w-0 items-center gap-2">
               <Wallet className="size-4 flex-none text-muted" />
               <span className="truncate">
@@ -123,23 +182,35 @@ export function SettleInstallment({
           </SelectContent>
         </Select>
       ) : (
-        <div className="flex items-center gap-1.5 text-xs text-muted">
-          <Wallet className="size-3.5 flex-none" />
+        <div className="flex items-center gap-1 text-xs text-muted">
+          <Wallet className="mr-0.5 size-3.5 flex-none" />
           <span className="min-w-0 truncate">
-            {kind === "COLLECT" ? "Entra en" : "Sale de"}{" "}
+            {collect ? "Entra en" : "Sale de"}{" "}
             <span className="font-medium text-ink-soft">{selectedName}</span>
           </span>
-          {/* -my/py: agranda la zona táctil sin separar las dos líneas. */}
+          {/* -my/py: zona táctil de 44 px sin separar las dos líneas. */}
           <button
             type="button"
-            onClick={() => setPicking(true)}
-            className="-my-2 flex-none rounded-md px-1 py-2 font-semibold text-brand-ink transition-colors hover:text-brand-mid focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            aria-label="Cambiar cuenta"
+            disabled={busy}
+            onClick={() => {
+              focusPicker.current = true;
+              setPicking(true);
+            }}
+            className="-my-3.5 flex-none rounded-md px-1.5 py-3.5 font-semibold text-brand-ink transition-colors hover:text-brand-mid focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:text-muted"
           >
             Cambiar
           </button>
         </div>
       )}
-      <div className="flex items-center gap-2">
+      {/* <form>: Enter en el monto salda la cuota. */}
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void settle();
+        }}
+      >
         {/* Sin tamaño de letra propio: hereda de Input los 16 px en táctil
             (por debajo de eso iOS amplía la página al enfocar). */}
         <Input
@@ -151,27 +222,38 @@ export function SettleInstallment({
         />
         {/* El texto es exactamente «Cobrar»/«Pagar»: los tests buscan el
             botón por ese nombre. */}
-        <Button
-          className="flex-1"
-          disabled={saving || !accountId || !amount.trim()}
-          onClick={() => void settle()}
-        >
-          {kind === "COLLECT" ? "Cobrar" : "Pagar"}
+        <Button type="submit" className="flex-1" disabled={!canSettle}>
+          {collect ? "Cobrar" : "Pagar"}
         </Button>
+        {/* Omitir no tiene vuelta atrás (la cuota queda omitida y se genera
+            la siguiente) y antes se disparaba con un solo toque, pegado al
+            botón principal: ahora solo abre la confirmación. */}
         <Button
           variant="ghost"
           className="px-3"
-          disabled={saving}
-          onClick={() => void skip()}
+          disabled={busy}
+          onClick={() => setConfirmingSkip(true)}
         >
           Omitir
         </Button>
-      </div>
+      </form>
       {error && (
-        <div className="rounded-lg bg-danger-bg px-3 py-2 text-xs font-medium text-danger">
+        <div
+          role="alert"
+          className="rounded-lg bg-danger-bg px-3 py-2 text-xs font-medium text-danger"
+        >
           {error}
         </div>
       )}
+      <ConfirmDrawer
+        open={confirmingSkip}
+        onClose={() => setConfirmingSkip(false)}
+        title="¿Omitir esta cuota?"
+        description={`Queda sin ${collect ? "cobrar" : "pagar"} y se genera la siguiente. No se puede deshacer.`}
+        confirmLabel="Omitir cuota"
+        busyLabel="Omitiendo…"
+        onConfirm={skip}
+      />
     </div>
   );
 }

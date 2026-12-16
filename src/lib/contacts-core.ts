@@ -2,18 +2,38 @@
 // texto del selector y saldos por moneda. La usan el servicio, las páginas
 // de /contactos y el ContactPicker. Tests en contacts-core.test.ts.
 
+import { normalizeText } from "@/lib/format";
+
+// Marcador de uso privado para salvar la «ñ» de normalizeText, que quita TODOS
+// los diacríticos: en español es una letra distinta y «Peña» no es «Pena».
+const ENYE = "\uE000";
+
 /**
- * Forma canónica de un nombre para COMPARAR (nunca para mostrar): sin
- * acentos, sin mayúsculas y con los espacios colapsados. «  José  PÉREZ »
- * y «jose perez» son el mismo contacto.
+ * Forma canónica de un nombre para COMPARAR IDENTIDAD (nunca para mostrar):
+ * sin acentos, sin mayúsculas y con los espacios colapsados, pero
+ * conservando la «ñ». «  José  PÉREZ » y «jose perez» son el mismo contacto;
+ * «Peña» y «Pena», no.
+ *
+ * Se apoya en normalizeText (format.ts) en vez de un literal
+ * /\p{Diacritic}/u: este módulo va en el bundle del cliente y ese literal es
+ * SyntaxError en WebViews/Safari viejos. split/join en lugar de replaceAll
+ * por el mismo motivo.
  */
 export function normalizeContactName(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, " ");
+  return normalizeText(name.normalize("NFC").replace(/ñ/gi, ENYE))
+    .split(ENYE)
+    .join("ñ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Clave LAXA para BUSCAR (no para identidad): como normalizeContactName pero
+ * sin distinguir la «ñ», así quien teclea «pena» en un teclado sin eñe sigue
+ * encontrando a «Peña».
+ */
+function searchKey(text: string): string {
+  return normalizeText(text).replace(/\s+/g, " ").trim();
 }
 
 interface Named {
@@ -37,25 +57,26 @@ export function isContactNameTaken<T extends Named & { id: string }>(
 /**
  * Filtra por texto: sin acentos ni mayúsculas, y con TODAS las palabras de
  * la búsqueda presentes (en el nombre o en el teléfono). Conserva el orden
- * de entrada; primero los que empiezan por la búsqueda.
+ * de entrada; primero los que empiezan por la búsqueda. Es una BÚSQUEDA, no
+ * una comparación de identidad: aquí «pena» sí encuentra a «Peña».
  */
 export function filterContacts<T extends Named & { phone?: string | null }>(
   contacts: readonly T[],
   query: string
 ): T[] {
-  const wanted = normalizeContactName(query);
+  const wanted = searchKey(query);
   if (!wanted) return [...contacts];
   const words = wanted.split(" ");
 
   const matches = contacts.filter((contact) => {
-    const haystack = `${normalizeContactName(contact.name)} ${(
+    const haystack = `${searchKey(contact.name)} ${(
       contact.phone ?? ""
     ).replace(/\s+/g, "")}`;
     return words.every((word) => haystack.includes(word));
   });
 
   const startsWith = (contact: T) =>
-    normalizeContactName(contact.name).startsWith(wanted);
+    searchKey(contact.name).startsWith(wanted);
   return [
     ...matches.filter(startsWith),
     ...matches.filter((contact) => !startsWith(contact)),
@@ -71,7 +92,8 @@ export type ContactChoice =
 /**
  * Qué contacto representa el texto escrito en el selector: vacío → ninguno;
  * coincide (normalizado) con uno existente → ESE (así escribir «juan» no
- * duplica a «Juan»); si no → uno nuevo con ese nombre.
+ * duplica a «Juan»); si no → uno nuevo con ese nombre. La «ñ» cuenta: con
+ * solo «Peña» en la lista, «Pena» es un contacto NUEVO.
  */
 export function resolveContactInput<T extends Named & { id: string }>(
   text: string,

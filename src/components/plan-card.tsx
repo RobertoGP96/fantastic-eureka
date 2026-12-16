@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { ArrowDownLeft, ArrowUpRight, CalendarClock } from "lucide-react";
+import { DueBadge } from "@/components/due-badge";
 import { SettleInstallment } from "@/components/settle-installment";
 import { Badge } from "@/components/ui/badge";
-import { daysUntil, dueLabel } from "@/lib/dates";
+import { TILE_TONE, planIcon, planTone } from "@/lib/commitment-tones";
+import { daysUntil } from "@/lib/dates";
 import type { PlanCardData } from "@/lib/debt-cards";
+import { settleDefaultMinor } from "@/lib/debts-core";
 import {
   FREQUENCY_LABELS,
   PLAN_KIND_LABELS,
@@ -11,7 +13,6 @@ import {
   type PlanKind,
 } from "@/lib/domain";
 import { fmtMinor, minorToInput } from "@/lib/format";
-import { dueTone } from "@/lib/plans-core";
 import { cn } from "@/lib/utils";
 
 // Filas de mensualidad. NO traen marco: van dentro de UNA tarjeta de lista
@@ -30,7 +31,8 @@ export function planCanSettle(plan: PlanCardData): boolean {
 }
 
 // Anillo hacia dentro: la tarjeta de la lista recorta lo que sobresale.
-const ROW_LINK =
+// Exportada: las filas-enlace del detalle de una mensualidad son iguales.
+export const ROW_LINK =
   "transition-colors hover:bg-subtle/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset";
 
 interface AccountOption {
@@ -62,9 +64,15 @@ export function PlanCard({
   settleColumn?: boolean;
 }) {
   const { next } = plan;
-  const days = next ? daysUntil(next.dueAt) : null;
-  const collect = plan.kind === "COLLECT";
-  const Icon = collect ? ArrowDownLeft : ArrowUpRight;
+  const Icon = planIcon(plan.kind);
+  // Mapa único de tonos (commitment-tones): cobro ok, pago brand y la cuota
+  // vencida en rojo por encima de la dirección.
+  const tone = planTone(plan.kind, { overdue: plan.overdue });
+  // En un plan de deuda no se puede cobrar más de lo pendiente: el monto
+  // propuesto se recorta igual que en /deudas/[id].
+  const proposedMinor = next
+    ? settleDefaultMinor(next.amountMinor, plan.debtRemainingMinor)
+    : 0;
   const planAccounts = accounts.filter(
     (account) => account.currencyId === plan.currencyId
   );
@@ -92,11 +100,7 @@ export function PlanCard({
             aria-hidden="true"
             className={cn(
               "flex size-9 flex-none items-center justify-center rounded-xl",
-              plan.overdue
-                ? "bg-danger-bg text-danger"
-                : collect
-                  ? "bg-ok-bg text-ok"
-                  : "bg-chip text-brand-ink"
+              TILE_TONE[tone]
             )}
           >
             <Icon className="size-[18px]" />
@@ -117,12 +121,7 @@ export function PlanCard({
           <Badge variant="neutral">
             {FREQUENCY_LABELS[plan.frequency as Frequency]}
           </Badge>
-          {next && days !== null && (
-            <Badge variant={dueTone(days)}>
-              <CalendarClock className="size-3" />
-              {dueLabel(next.dueAt)}
-            </Badge>
-          )}
+          {next && <DueBadge dueAt={next.dueAt} />}
           {plan.paidCount > 0 && (
             <span className="text-xs text-muted">
               {plan.paidCount} saldada{plan.paidCount === 1 ? "" : "s"}
@@ -145,27 +144,25 @@ export function PlanCard({
         >
           {/* Sin columna propia el formulario no se estira de lado a lado. */}
           <div className={settleColumn ? undefined : "@2xl/main:max-w-sm"}>
-            {/* key por cuota y cuenta: al saldar llega la cuota siguiente y
-                el formulario debe re-inicializarse (si no, heredaba el
-                monto editado de la anterior). */}
+            {/* key por cuota, cuenta y monto propuesto: al saldar llega la
+                cuota siguiente y el formulario debe re-inicializarse (si no,
+                heredaba el monto editado de la anterior); lo mismo si un
+                abono libre baja el pendiente de la deuda — sin el monto en
+                la key el campo seguía proponiendo más de lo que queda. */}
             <SettleInstallment
-              key={`${next.id}-${plan.settleAccountId ?? "none"}`}
+              key={`${next.id}-${plan.settleAccountId ?? "none"}-${proposedMinor}`}
               installmentId={next.id}
               accounts={planAccounts}
-              // En un plan de deuda no se puede cobrar más de lo pendiente:
-              // el monto propuesto se recorta igual que en /deudas/[id].
               defaultAmount={minorToInput(
-                plan.debtRemainingMinor === null
-                  ? next.amountMinor
-                  : Math.min(
-                      next.amountMinor,
-                      Math.max(plan.debtRemainingMinor, 0)
-                    ),
+                proposedMinor,
                 plan.currency.decimalPlaces
               )}
               currencyCode={plan.currency.code}
               kind={plan.kind}
               defaultAccountId={plan.settleAccountId}
+              // En la lista hay un formulario igual por fila: el nombre del
+              // grupo dice de qué mensualidad es cada uno.
+              label={plan.description}
             />
           </div>
         </div>
@@ -182,7 +179,7 @@ export function EndedPlanRow({
   plan: PlanCardData;
   hideContact?: boolean;
 }) {
-  const Icon = plan.kind === "COLLECT" ? ArrowDownLeft : ArrowUpRight;
+  const Icon = planIcon(plan.kind);
 
   return (
     <Link
@@ -191,7 +188,11 @@ export function EndedPlanRow({
     >
       <span
         aria-hidden="true"
-        className="flex size-9 flex-none items-center justify-center rounded-xl bg-subtle text-ink-soft"
+        className={cn(
+          "flex size-9 flex-none items-center justify-center rounded-xl",
+          // Finalizada: neutro. El tipo (Pago/Cobro) va en el subtítulo.
+          TILE_TONE[planTone(plan.kind, { active: false })]
+        )}
       >
         <Icon className="size-[18px]" />
       </span>

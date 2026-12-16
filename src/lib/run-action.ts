@@ -9,8 +9,10 @@ export const CONNECTION_ERROR =
  * `ActionResult` de error. Sin esto el `await` lanzaba, el formulario se
  * quedaba en «Guardando…» para siempre y el usuario recargaba y duplicaba.
  *
- * No usar con actions que terminan en `redirect()` (login/registro/logout):
- * esas no resuelven con un resultado.
+ * Vale para toda action que devuelve `ActionResult`, también las de login,
+ * registro y cierre de sesión: crean o borran la cookie y devuelven el
+ * resultado, y quien navega es el cliente. Solo quedaría fuera una action que
+ * terminase en `redirect()`: esa no resuelve con un resultado.
  */
 export async function runAction<T>(
   call: () => Promise<ActionResult<T>>

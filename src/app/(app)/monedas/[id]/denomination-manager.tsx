@@ -37,7 +37,7 @@ export interface DenominationItem {
 /**
  * Billetes y monedas de una divisa, en teselas agrupadas por tipo. El alta
  * vive en el drawer de la página; editar y eliminar, en drawers propios.
- * Ocultar/activar es de un toque, en el ⋮.
+ * Ocultar/mostrar es de un toque, en el ⋮.
  */
 export function DenominationManager({
   currency,
@@ -54,12 +54,20 @@ export function DenominationManager({
   const [deleting, setDeleting] = useState<DenominationItem | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  // Cambio de visibilidad en vuelo. Mientras dura, los ⋮ no se abren: la
+  // tesela sigue diciendo «Ocultar» hasta que llegan las props nuevas, y un
+  // segundo toque mandaba otro toggle que deshacía el primero.
+  const [toggling, setToggling] = useState(false);
+
   const toggle = async (id: string) => {
+    if (toggling) return;
+    setToggling(true);
     const result = await runAction(() => toggleDenomination(id));
+    setToggling(false);
     showToast(
       result.success
         ? result.data.active
-          ? "Denominación activada"
+          ? "Denominación visible"
           : "Denominación oculta"
         : result.error
     );
@@ -74,10 +82,11 @@ export function DenominationManager({
     return null;
   };
 
-  // Las usadas en arqueos no se editan ni borran: alteraría el historial.
+  // Las usadas (en arqueos o en el desglose de un movimiento) no se editan
+  // ni borran: alteraría el historial.
   const requestEdit = (denomination: DenominationItem) => {
     if (denomination.usageCount > 0) {
-      showToast("Ya se usó en arqueos; ocúltala y crea una nueva");
+      showToast("Ya se usó en arqueos o movimientos; ocúltala y crea una nueva");
       return;
     }
     setEditing(denomination);
@@ -86,7 +95,7 @@ export function DenominationManager({
 
   const requestDelete = (denomination: DenominationItem) => {
     if (denomination.usageCount > 0) {
-      showToast("Se usó en arqueos guardados; ocúltala en su lugar");
+      showToast("Ya se usó en arqueos o movimientos; ocúltala en su lugar");
       return;
     }
     setDeleting(denomination);
@@ -132,14 +141,17 @@ export function DenominationManager({
                       {/* El valor y sus insignias comparten línea si caben y,
                           si no, las insignias bajan: el valor nunca se
                           recorta por ellas. `py-2.5` centra la primera línea
-                          con el botón de 40 px. */}
+                          con el botón ⋮. */}
                       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 py-2.5">
                         <span className="money min-w-0 truncate text-sm font-semibold text-heading">
                           {label}
                         </span>
                         {denomination.usageCount > 0 && (
+                          // Con su unidad: un «3» a secas no decía de qué.
                           <Badge variant="neutral" className="money">
-                            {denomination.usageCount}
+                            {denomination.usageCount === 1
+                              ? "1 uso"
+                              : `${denomination.usageCount} usos`}
                           </Badge>
                         )}
                         {/* Oculta: insignia y contraste normal, no opacidad. */}
@@ -158,6 +170,7 @@ export function DenominationManager({
                             variant="ghost"
                             className="flex-none"
                             aria-label={`Opciones de ${label}`}
+                            disabled={toggling}
                           >
                             <EllipsisVertical />
                           </Button>
@@ -173,7 +186,7 @@ export function DenominationManager({
                             onSelect={() => void toggle(denomination.id)}
                           >
                             {denomination.active ? <EyeOff /> : <Eye />}
-                            {denomination.active ? "Ocultar" : "Activar"}
+                            {denomination.active ? "Ocultar" : "Mostrar"}
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             variant="destructive"
@@ -193,8 +206,8 @@ export function DenominationManager({
       )}
 
       <p className="text-xs text-muted">
-        Las denominaciones usadas en arqueos guardados no se pueden editar ni
-        eliminar; ocúltalas y dejarán de aparecer en los arqueos nuevos.
+        Las denominaciones ya usadas en arqueos o movimientos no se pueden
+        editar ni eliminar; ocúltalas y dejarán de aparecer al contar.
       </p>
 
       <FormDrawer

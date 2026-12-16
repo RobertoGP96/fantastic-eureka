@@ -1,4 +1,4 @@
-import { test as setup, expect } from "@playwright/test";
+import { test as setup, expect } from "./fixtures";
 import { STORAGE_STATE, TEST_USER } from "./helpers";
 
 // El schema de test (`caja_e2e`) se recrea vacío en cada corrida

@@ -2,6 +2,7 @@
 // texto del input y se convierten a unidades menores en la action (necesitan
 // los decimales de la moneda), por eso aquí solo se valida la forma.
 import { z } from "zod";
+import { MAX_WIDGETS } from "@/lib/dashboard-prefs";
 import {
   ACCOUNT_TYPES,
   CURRENCY_KINDS,
@@ -41,7 +42,10 @@ export const accountIconSchema = z.object({
 });
 
 // La forma se valida aquí; las claves/duplicados/configs los depura
-// normalizeDashboardPrefs y la propiedad de cuentas/monedas la action.
+// normalizeDashboardPrefs y la propiedad de cuentas, monedas, deudas y
+// mensualidades el servicio. OJO: z.object DESCARTA las claves que no estén
+// en esta lista, así que un campo nuevo de gadget tiene que añadirse aquí o
+// se pierde al guardar (desde la web y desde la app móvil).
 export const dashboardPrefsSchema = z.object({
   sections: z
     .array(
@@ -71,9 +75,17 @@ export const dashboardPrefsSchema = z.object({
         showIncome: z.boolean().optional(),
         showExpense: z.boolean().optional(),
         showNet: z.boolean().optional(),
+        debtDirection: z.string().max(20).optional(),
+        planKind: z.string().max(20).optional(),
+        // Cualquier número: normalizeDashboardPrefs deja solo 0, 3 o 5 (el
+        // resto pasa a 3), como promete el contrato móvil. Con un rango aquí,
+        // un valor fuera rechazaba las preferencias enteras.
+        rows: z.number().optional(),
+        debtId: idSchema.max(40).optional(),
+        planId: idSchema.max(40).optional(),
       })
     )
-    .max(12)
+    .max(MAX_WIDGETS)
     .default([]),
   accountIds: z.array(idSchema.max(40)).max(100).nullable().default(null),
 });
@@ -203,13 +215,20 @@ export const renameCategorySchema = z.object({
 
 // Texto opcional de contacto: "" y null cuentan como «sin dato» (se guarda
 // null). En una edición, `undefined` = no tocar ese campo.
-const optionalContactText = (max: number) =>
-  z.string().trim().max(max).nullish();
+// Los límites llevan mensaje propio: el servicio devuelve tal cual el primer
+// error y a la API móvil le llegaba el texto en inglés de Zod (los campos de
+// la web ya cortan con maxLength).
+const optionalContactText = (max: number, message: string) =>
+  z.string().trim().max(max, message).nullish();
 
 export const contactSchema = z.object({
-  name: z.string().trim().min(1, "El nombre es obligatorio").max(60),
-  phone: optionalContactText(30),
-  note: optionalContactText(200),
+  name: z
+    .string()
+    .trim()
+    .min(1, "El nombre es obligatorio")
+    .max(60, "El nombre admite hasta 60 caracteres"),
+  phone: optionalContactText(30, "El teléfono admite hasta 30 caracteres"),
+  note: optionalContactText(200, "La nota admite hasta 200 caracteres"),
 });
 
 export const updateContactSchema = contactSchema.extend({ id: idSchema });

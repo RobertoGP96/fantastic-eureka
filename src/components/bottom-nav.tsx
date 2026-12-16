@@ -64,7 +64,7 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
     <Link
       href={item.href}
       aria-current={active ? "page" : undefined}
-      className="flex min-h-12 w-16 flex-col items-center justify-center gap-0.5 text-[11px]"
+      className="flex min-h-12 w-16 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <span
         className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
@@ -101,7 +101,7 @@ export function BottomNav() {
         <Link
           href="/registrar"
           aria-label="Registrar movimiento"
-          className="flex size-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground transition-colors active:bg-primary-hover"
+          className="flex size-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card focus-visible:outline-none active:bg-primary-hover"
         >
           <Plus className="h-6 w-6" strokeWidth={2.2} />
         </Link>

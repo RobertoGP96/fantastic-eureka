@@ -30,17 +30,23 @@ interface CurrencyOption {
 
 /**
  * Registro de una tasa por PAR (vive en un drawer). `defaultFromId` /
- * `defaultToId` preseleccionan el par: los pasa el detalle de un par; sin
- * ellos se propone «segunda moneda → primera» (la primera es la base).
+ * `defaultToId` preseleccionan el par; sin ellos se propone «segunda moneda →
+ * primera» (la primera es la base).
+ *
+ * `lockPair` (el detalle de un par): el par queda FIJO en los dos `default*`
+ * y no se pintan los selectores. Sin esto, desde un drawer titulado «Nueva
+ * tasa para USD → CUP» se podía guardar la tasa de otro par.
  */
 export function RateForm({
   currencies,
   defaultFromId,
   defaultToId,
+  lockPair = false,
 }: {
   currencies: CurrencyOption[];
   defaultFromId?: string;
   defaultToId?: string;
+  lockPair?: boolean;
 }) {
   const { showToast } = useUI();
   const { setBusy, close } = useFormDrawer();
@@ -103,49 +109,52 @@ export function RateForm({
       }}
     >
       <FormDrawerBody>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
-          <Field label="De">
-            <Select value={fromCurrencyId} onValueChange={setFromCurrencyId}>
-              <SelectTrigger variant="form" className="w-full">
-                <SelectValue placeholder="De" />
-              </SelectTrigger>
-              <SelectContent>
-                {currencies.map((currency) => (
-                  <SelectItem key={currency.id} value={currency.id}>
-                    {currency.code}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          {/* Misma altura que los selectores: 44 px táctil, 36 px escritorio. */}
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-11 flex-none dense:size-9"
-            aria-label="Invertir el par"
-            onClick={() => {
-              setFromCurrencyId(toCurrencyId);
-              setToCurrencyId(fromCurrencyId);
-            }}
-          >
-            <ArrowLeftRight />
-          </Button>
-          <Field label="A">
-            <Select value={toCurrencyId} onValueChange={setToCurrencyId}>
-              <SelectTrigger variant="form" className="w-full">
-                <SelectValue placeholder="A" />
-              </SelectTrigger>
-              <SelectContent>
-                {currencies.map((currency) => (
-                  <SelectItem key={currency.id} value={currency.id}>
-                    {currency.code}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
+        {!lockPair && (
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
+            <Field label="De">
+              <Select value={fromCurrencyId} onValueChange={setFromCurrencyId}>
+                <SelectTrigger variant="form" className="w-full">
+                  <SelectValue placeholder="De" />
+                </SelectTrigger>
+                <SelectContent>
+                  {currencies.map((currency) => (
+                    <SelectItem key={currency.id} value={currency.id}>
+                      {currency.code}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            {/* El botón de icono mide lo que los selectores: 44 px táctil, 36 px
+                escritorio. */}
+            <Button
+              variant="outline"
+              size="icon"
+              className="flex-none"
+              aria-label="Invertir el par"
+              onClick={() => {
+                setFromCurrencyId(toCurrencyId);
+                setToCurrencyId(fromCurrencyId);
+              }}
+            >
+              <ArrowLeftRight />
+            </Button>
+            <Field label="A">
+              <Select value={toCurrencyId} onValueChange={setToCurrencyId}>
+                <SelectTrigger variant="form" className="w-full">
+                  <SelectValue placeholder="A" />
+                </SelectTrigger>
+                <SelectContent>
+                  {currencies.map((currency) => (
+                    <SelectItem key={currency.id} value={currency.id}>
+                      {currency.code}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+        )}
 
         <Field
           label="Tasa"

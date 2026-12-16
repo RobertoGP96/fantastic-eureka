@@ -44,6 +44,9 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
+  // Error de renombrar: se pinta junto al campo que se edita (un toast queda
+  // lejos, y en móvil sale sobre el drawer).
+  const [editError, setEditError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const add = async () => {
@@ -61,6 +64,7 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
 
   const rename = async (id: string) => {
     setSaving(true);
+    setEditError(null);
     const result = await runAction(() =>
       renameAccountGroup({ id, name: editName })
     );
@@ -69,7 +73,7 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
       showToast("Grupo renombrado");
       setEditingId(null);
     } else {
-      showToast(result.error);
+      setEditError(result.error);
     }
   };
 
@@ -120,49 +124,55 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
           {groups.map((group) => (
             <div key={group.id} className="px-4 py-2.5">
               {editingId === group.id ? (
-                <form
-                  className={`${ROW} flex-wrap justify-end gap-2`}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void rename(group.id);
-                  }}
-                >
-                  {/* basis-40: si campo y botones no caben en una línea, la
-                      pareja de botones baja junta. */}
-                  <Input
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    aria-label="Nombre del grupo"
-                    maxLength={40}
-                    className="grow basis-40"
-                    autoFocus
-                    required
-                  />
-                  <div className="flex flex-none items-center gap-2">
-                    <Button
-                      type="submit"
-                      size="sm"
-                      disabled={saving || !editName.trim()}
-                    >
-                      Guardar
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={saving}
-                      onClick={() => setEditingId(null)}
-                    >
-                      Cancelar
-                    </Button>
-                  </div>
-                </form>
+                <div className="flex flex-col gap-2">
+                  <form
+                    className={`${ROW} flex-wrap justify-end gap-2`}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void rename(group.id);
+                    }}
+                  >
+                    {/* basis-40: si campo y botones no caben en una línea, la
+                        pareja de botones baja junta. */}
+                    <Input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      aria-label="Nombre del grupo"
+                      maxLength={40}
+                      className="grow basis-40"
+                      autoFocus
+                      required
+                    />
+                    <div className="flex flex-none items-center gap-2">
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={saving || !editName.trim()}
+                      >
+                        Guardar
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={saving}
+                        onClick={() => setEditingId(null)}
+                      >
+                        Cancelar
+                      </Button>
+                    </div>
+                  </form>
+                  <FormError>{editError}</FormError>
+                </div>
               ) : confirmDeleteId === group.id ? (
                 // basis-52: si el aviso no cabe junto a los botones, ocupa su
                 // propia línea y la pareja de botones baja junta (truncado no
                 // se leía qué pasa con las cuentas).
                 <div className={`${ROW} flex-wrap justify-end gap-2`}>
                   <span className="min-w-0 grow basis-52 text-xs break-words text-muted">
-                    ¿Eliminar «{group.name}»? Sus cuentas pasan a «Sin grupo».
+                    ¿Eliminar «{group.name}»?{" "}
+                    {group.accountCount === 0
+                      ? "No tiene cuentas."
+                      : "Sus cuentas no se borran: pasan a «Sin grupo»."}
                   </span>
                   <div className="flex flex-none items-center gap-2">
                     <Button
@@ -194,12 +204,13 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
                     <span className="max-w-full min-w-0 truncate text-sm font-medium text-heading">
                       {group.name}
                     </span>
-                    {group.accountCount > 0 && (
-                      <Badge variant="neutral" className="flex-none">
-                        {group.accountCount}{" "}
-                        {group.accountCount === 1 ? "cuenta" : "cuentas"}
-                      </Badge>
-                    )}
+                    <Badge variant="neutral" className="flex-none">
+                      {group.accountCount === 0
+                        ? "Sin cuentas"
+                        : `${group.accountCount} ${
+                            group.accountCount === 1 ? "cuenta" : "cuentas"
+                          }`}
+                    </Badge>
                   </div>
                   <div className="flex flex-none items-center gap-1">
                     <Button
@@ -207,7 +218,11 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
                       variant="ghost"
                       title="Renombrar"
                       className={ROW_ACTION}
+                      disabled={saving}
                       onClick={() => {
+                        // Un solo modo abierto a la vez en toda la lista.
+                        setConfirmDeleteId(null);
+                        setEditError(null);
                         setEditingId(group.id);
                         setEditName(group.name);
                       }}
@@ -220,7 +235,11 @@ export function GroupManager({ groups }: { groups: GroupItem[] }) {
                       variant="ghost"
                       title="Eliminar"
                       className={`${ROW_ACTION} text-danger hover:text-danger`}
-                      onClick={() => setConfirmDeleteId(group.id)}
+                      disabled={saving}
+                      onClick={() => {
+                        setEditingId(null);
+                        setConfirmDeleteId(group.id);
+                      }}
                     >
                       <Trash2 className="size-3.5" />
                       <span className="sr-only">Eliminar</span>

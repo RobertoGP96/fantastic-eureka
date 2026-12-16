@@ -5,6 +5,7 @@ import {
   endOfLocalDay,
   isOverdue,
   nextDueDate,
+  projectDueDates,
   toLocalDateISO,
 } from "@/lib/dates";
 
@@ -66,6 +67,154 @@ describe("nextDueDate", () => {
     expect(nextDueDate(new Date(2026, 11, 10), "MONTHLY", 10)).toEqual(
       new Date(2027, 0, 10)
     );
+  });
+});
+
+describe("projectDueDates", () => {
+  // Las cuotas se guardan a mediodía local (ver los formularios).
+  const noon = (year: number, monthIndex: number, day: number) =>
+    new Date(year, monthIndex, day, 12, 0, 0);
+
+  it("ONCE no proyecta nada", () => {
+    expect(projectDueDates(noon(2026, 0, 15), "ONCE", null, { max: 5 })).toEqual(
+      []
+    );
+  });
+
+  it("una frecuencia desconocida no proyecta nada", () => {
+    expect(
+      projectDueDates(noon(2026, 0, 15), "YEARLY", null, { max: 5 })
+    ).toEqual([]);
+  });
+
+  it("excluye `from` y encadena de 7 en 7 días (WEEKLY)", () => {
+    expect(
+      projectDueDates(noon(2026, 0, 28), "WEEKLY", null, { max: 3 })
+    ).toEqual([noon(2026, 1, 4), noon(2026, 1, 11), noon(2026, 1, 18)]);
+  });
+
+  it("encadena de 14 en 14 días cruzando de año (BIWEEKLY)", () => {
+    expect(
+      projectDueDates(noon(2026, 11, 11), "BIWEEKLY", null, { max: 2 })
+    ).toEqual([noon(2026, 11, 25), noon(2027, 0, 8)]);
+  });
+
+  it("MONTHLY mantiene el día del mes y cruza de diciembre a enero", () => {
+    expect(
+      projectDueDates(noon(2026, 10, 15), "MONTHLY", 15, { max: 3 })
+    ).toEqual([noon(2026, 11, 15), noon(2027, 0, 15), noon(2027, 1, 15)]);
+  });
+
+  it("MONTHLY con día 31 hace clamp y RECUPERA el 31 después", () => {
+    // 31 ene → 28 feb → 31 mar → 30 abr → 31 may (2026 no es bisiesto).
+    expect(
+      projectDueDates(noon(2026, 0, 31), "MONTHLY", 31, { max: 4 })
+    ).toEqual([
+      noon(2026, 1, 28),
+      noon(2026, 2, 31),
+      noon(2026, 3, 30),
+      noon(2026, 4, 31),
+    ]);
+  });
+
+  it("MONTHLY con día 31 llega al 29 de febrero en año bisiesto", () => {
+    expect(
+      projectDueDates(noon(2028, 0, 31), "MONTHLY", 31, { max: 2 })
+    ).toEqual([noon(2028, 1, 29), noon(2028, 2, 31)]);
+  });
+
+  it("MONTHLY sin día objetivo se queda en el día recortado (como nextDueDate)", () => {
+    expect(
+      projectDueDates(noon(2026, 0, 31), "MONTHLY", null, { max: 2 })
+    ).toEqual([noon(2026, 1, 28), noon(2026, 2, 28)]);
+  });
+
+  it("coincide con encadenar nextDueDate a mano", () => {
+    const from = noon(2026, 0, 30);
+    const first = nextDueDate(from, "MONTHLY", 30)!;
+    const second = nextDueDate(first, "MONTHLY", 30)!;
+    const third = nextDueDate(second, "MONTHLY", 30)!;
+    expect(projectDueDates(from, "MONTHLY", 30, { max: 3 })).toEqual([
+      first,
+      second,
+      third,
+    ]);
+  });
+
+  it("respeta `max`", () => {
+    expect(
+      projectDueDates(noon(2026, 0, 1), "WEEKLY", null, { max: 1 })
+    ).toEqual([noon(2026, 0, 8)]);
+    expect(
+      projectDueDates(noon(2026, 0, 1), "MONTHLY", 1, { max: 12 })
+    ).toHaveLength(12);
+  });
+
+  it("con `max` 0 o negativo no proyecta nada", () => {
+    expect(projectDueDates(noon(2026, 0, 1), "WEEKLY", null, { max: 0 })).toEqual(
+      []
+    );
+    expect(
+      projectDueDates(noon(2026, 0, 1), "WEEKLY", null, { max: -2 })
+    ).toEqual([]);
+  });
+
+  it("`until` es inclusivo por día local, no por instante", () => {
+    // La cuota cae a mediodía y el fin se guardó a las 00:00 de ESE día:
+    // por instante quedaría fuera, por día entra (regla de advancePlan).
+    const until = new Date(2026, 2, 15, 0, 0, 0);
+    expect(
+      projectDueDates(noon(2026, 0, 15), "MONTHLY", 15, { until, max: 10 })
+    ).toEqual([noon(2026, 1, 15), noon(2026, 2, 15)]);
+  });
+
+  it("`until` deja fuera la cuota del día siguiente", () => {
+    const until = new Date(2026, 2, 14, 23, 59, 59);
+    expect(
+      projectDueDates(noon(2026, 0, 15), "MONTHLY", 15, { until, max: 10 })
+    ).toEqual([noon(2026, 1, 15)]);
+  });
+
+  it("`until` anterior a la primera cuota no proyecta nada", () => {
+    expect(
+      projectDueDates(noon(2026, 0, 15), "WEEKLY", null, {
+        until: noon(2026, 0, 20),
+        max: 10,
+      })
+    ).toEqual([]);
+  });
+
+  it("se detiene en lo que llegue antes: `max` o `until`", () => {
+    const until = noon(2026, 11, 31);
+    expect(
+      projectDueDates(noon(2026, 0, 1), "WEEKLY", null, { until, max: 2 })
+    ).toHaveLength(2);
+    // Con `until`, un tope no finito no cuelga: manda la fecha de fin.
+    expect(
+      projectDueDates(noon(2026, 0, 1), "WEEKLY", null, {
+        until: noon(2026, 0, 22),
+        max: Infinity,
+      })
+    ).toEqual([noon(2026, 0, 8), noon(2026, 0, 15), noon(2026, 0, 22)]);
+  });
+
+  it("`until` null equivale a no tener fin", () => {
+    expect(
+      projectDueDates(noon(2026, 0, 1), "WEEKLY", null, { until: null, max: 3 })
+    ).toHaveLength(3);
+  });
+
+  it("sin fin y con tope no finito no proyecta nada (no se cuelga)", () => {
+    expect(
+      projectDueDates(noon(2026, 0, 1), "WEEKLY", null, { max: Infinity })
+    ).toEqual([]);
+  });
+
+  it("no muta `from` ni comparte instancias con él", () => {
+    const from = noon(2026, 0, 28);
+    const dates = projectDueDates(from, "WEEKLY", null, { max: 2 });
+    expect(from).toEqual(noon(2026, 0, 28));
+    expect(dates[0]).not.toBe(from);
   });
 });
 

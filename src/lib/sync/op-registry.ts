@@ -78,6 +78,9 @@ export const OP_HANDLERS: Record<string, OpHandler> = {
     }),
 
   // ── Contactos ─────────────────────────────────────────────────────────────
+  // Un contacto creado en el móvil viaja SIEMPRE con su id (`ids.id` aquí,
+  // `ids.contactId` en debt.create / plan.create): con id el servidor no
+  // deduplica por nombre y el teléfono reencuentra su misma fila en el pull.
   "contact.create": (c, p, ids) => contact.createContact(c, p, { id: ids.id }),
   "contact.update": (c, p) => contact.updateContact(c, p),
   "contact.delete": (c, p) => contact.deleteContact(c, p),

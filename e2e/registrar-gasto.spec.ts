@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import { createCashAccount, saldoActual, selectOption } from "./helpers";
 
 // Flujo 2: registrar un gasto contra una cuenta con saldo y comprobar que el

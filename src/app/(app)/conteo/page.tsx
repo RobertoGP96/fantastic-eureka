@@ -17,6 +17,8 @@ import { panelHref } from "@/lib/panel-core";
 
 export const dynamic = "force-dynamic";
 
+// Día y hora SIN año: los arqueos recientes son de los últimos días. No es
+// fmtDateTime (que sí lo lleva).
 const DATE_FMT = new Intl.DateTimeFormat("es", {
   day: "2-digit",
   month: "short",
@@ -46,23 +48,29 @@ export default async function ConteoPage() {
   const mainSpan = hasCounts
     ? "min-w-0 @4xl/main:col-span-8"
     : "min-w-0 @4xl/main:col-span-12";
+  // grid-cols-1 explícito (pista minmax(0,1fr)) y min-w-0 en la tesela: con la
+  // pista implícita `auto`, un nombre largo ensanchaba la tesela más que la
+  // pantalla en vez de recortarse.
   const tileGrid = hasCounts
-    ? "grid gap-3 @2xl/main:grid-cols-2"
-    : "grid gap-3 @2xl/main:grid-cols-2 @4xl/main:grid-cols-3";
+    ? "grid grid-cols-1 gap-3 @2xl/main:grid-cols-2"
+    : "grid grid-cols-1 gap-3 @2xl/main:grid-cols-2 @4xl/main:grid-cols-3";
 
   return (
     <Page>
       <ScreenHeader
         title="Conteo de efectivo"
-        subtitle="Arqueo de cajas con denominaciones"
+        subtitle="Arquea tus cajas de efectivo"
         backHref="/mas"
         actions={
+          // Solo icono mientras la columna es estrecha: a 375 px el rótulo
+          // no cabía junto al título y el botón bajaba a su propia línea.
+          // El nombre accesible se conserva (sr-only).
           <Link
             href="/calculadora"
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             <Calculator className="size-3.5" />
-            Calculadora
+            <span className="sr-only @xl/main:not-sr-only">Calculadora</span>
           </Link>
         }
       />
@@ -82,7 +90,7 @@ export default async function ConteoPage() {
             </div>
           ) : (
             <section className={mainSpan}>
-              <SectionHeader title="Elige la caja a contar" />
+              <SectionHeader title="Elige la caja a arquear" />
               <div className={tileGrid}>
                 {cashAccounts.map((account) => {
                   const Icon = getAccountIcon(account.icon, account.type);
@@ -93,7 +101,7 @@ export default async function ConteoPage() {
                     <Card key={account.id} asChild interactive>
                       <Link
                         href={`/conteo/${account.id}`}
-                        className="flex items-center gap-3"
+                        className="flex min-w-0 items-center gap-3"
                       >
                         <span className="flex size-10 flex-none items-center justify-center rounded-xl bg-chip text-brand-ink">
                           <Icon className="size-5" />

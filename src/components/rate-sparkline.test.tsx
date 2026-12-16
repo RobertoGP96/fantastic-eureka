@@ -14,7 +14,9 @@ describe("RateSparkline", () => {
     expect(polyline).toBeTruthy();
     expect(polyline.getAttribute("points")!.split(" ")).toHaveLength(3);
     const dot = container.querySelector("circle")!;
-    expect(dot.getAttribute("fill")).toBe("var(--color-brand)");
+    // Serie y punto en el acento de los gráficos (chart-1).
+    expect(polyline.getAttribute("stroke")).toBe("var(--color-chart-1)");
+    expect(dot.getAttribute("fill")).toBe("var(--color-chart-1)");
   });
 
   it("centra la línea cuando la serie es plana", () => {

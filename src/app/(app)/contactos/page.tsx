@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Plus, UsersRound } from "lucide-react";
 import { ContactForm } from "@/components/contact-form";
 import { EmptyState } from "@/components/empty-state";
@@ -7,23 +8,47 @@ import { PanelButton } from "@/components/panel-button";
 import { ScreenHeader } from "@/components/screen-header";
 import { DebtsTabs } from "@/components/section-tabs";
 import { buttonVariants } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { SegmentedLinks } from "@/components/ui/segmented";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
 import { contactBalances } from "@/lib/contacts-core";
+import { daysUntil, dueLabel } from "@/lib/dates";
 import { fmtMinor } from "@/lib/format";
+import { panelHref } from "@/lib/panel-core";
+import { dueTone } from "@/lib/plans-core";
+import {
+  compareContactsByUrgency,
+  contactPlanSummary,
+  duplicateNames,
+  parseContactFilter,
+  type ContactUrgency,
+} from "./contact-view";
 import { ContactsBrowser, type ContactRow } from "./contacts-browser";
+import { MERGE_CONTACT_PANEL } from "./[id]/panels";
 
 export const dynamic = "force-dynamic";
 
 /** Nombre del drawer de alta (`/contactos#panel=nuevo-contacto`). */
 const NEW_CONTACT_PANEL = "nuevo-contacto";
 
-const BY_NAME = new Intl.Collator("es", { sensitivity: "base" });
+// El filtro vive en la URL (`?ver=`), como `?dir=` en /deudas.
+const FILTERS = [
+  { value: "todos", label: "Todos", href: "/contactos" },
+  { value: "cobrar", label: "Me deben", href: "/contactos?ver=cobrar" },
+  { value: "pagar", label: "Les debo", href: "/contactos?ver=pagar" },
+] as const;
 
-export default async function ContactosPage() {
+export default async function ContactosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ ver?: string | string[] }>;
+}) {
   const user = await requireSessionUser();
+  const filter = parseContactFilter((await searchParams).ver);
 
-  const [contacts, currencies] = await Promise.all([
+  // Tres consultas fijas, sea cual sea el número de contactos.
+  const [contacts, currencies, plans] = await Promise.all([
     prisma.contact.findMany({
       where: { userId: user.id },
       include: {
@@ -36,15 +61,36 @@ export default async function ContactosPage() {
             payments: { select: { amountMinor: true } },
           },
         },
-        _count: { select: { plans: { where: { active: true } } } },
       },
     }),
     prisma.currency.findMany({
       where: { userId: user.id },
       select: { id: true, code: true, decimalPlaces: true },
     }),
+    // Mensualidades activas con su próxima cuota pendiente: propias del
+    // contacto o de una de sus deudas (su contacto efectivo es el de la deuda).
+    prisma.paymentPlan.findMany({
+      where: { userId: user.id, active: true },
+      select: {
+        contactId: true,
+        debt: { select: { contactId: true } },
+        installments: {
+          where: { status: "PENDING" },
+          select: { dueAt: true },
+          orderBy: { dueAt: "asc" },
+          take: 1,
+        },
+      },
+    }),
   ]);
   const currencyById = new Map(currencies.map((c) => [c.id, c]));
+  const planSummary = contactPlanSummary(
+    plans.map((plan) => ({
+      contactId: plan.contactId,
+      debt: plan.debt,
+      nextDueAt: plan.installments[0]?.dueAt ?? null,
+    }))
+  );
 
   const rows: ContactRow[] = contacts
     .map((contact) => {
@@ -61,7 +107,10 @@ export default async function ContactosPage() {
         const currency = currencyById.get(currencyId);
         return currency ? fmtMinor(amount, currency) : null;
       };
-      return {
+      const summary = planSummary.get(contact.id);
+      const nextDueAt = summary?.nextDueAt ?? null;
+
+      const row: ContactRow = {
         id: contact.id,
         name: contact.name,
         phone: contact.phone,
@@ -75,19 +124,52 @@ export default async function ContactosPage() {
           .filter((text): text is string => text !== null),
         openDebts: contact.debts.filter((debt) => debt.status === "OPEN")
           .length,
-        activePlans: contact._count.plans,
+        activePlans: summary?.activePlans ?? 0,
+        // «Hoy» se resuelve AQUÍ (zona de la app): la lista es un componente
+        // cliente y en el navegador la zona horaria puede dar otro día.
+        due: nextDueAt
+          ? {
+              label: dueLabel(nextDueAt),
+              tone: dueTone(daysUntil(nextDueAt)),
+            }
+          : null,
       };
+      const urgency: ContactUrgency = {
+        name: contact.name,
+        hasBalance: balances.length > 0,
+        largestPendingMinor: Math.max(
+          0,
+          ...balances.map((b) => Math.max(b.receivableMinor, b.payableMinor))
+        ),
+        nextDueAt,
+      };
+      return { row, urgency };
     })
-    // Primero los que tienen algo pendiente; dentro, alfabético.
-    .sort((a, b) => {
-      const pending = (row: ContactRow) =>
-        row.receivable.length + row.payable.length > 0 ? 0 : 1;
-      return pending(a) - pending(b) || BY_NAME.compare(a.name, b.name);
-    });
+    // Lo que corre prisa arriba: cuota más cercana, luego mayor pendiente;
+    // quien no tiene nada abierto, al final y por orden alfabético.
+    .sort((a, b) => compareContactsByUrgency(a.urgency, b.urgency))
+    .map(({ row }) => row);
 
+  // Los recuentos de la cabecera son de TODOS los contactos, no del filtro.
   const withBalance = rows.filter(
     (row) => row.receivable.length + row.payable.length > 0
   ).length;
+  const visible =
+    filter === "cobrar"
+      ? rows.filter((row) => row.receivable.length > 0)
+      : filter === "pagar"
+        ? rows.filter((row) => row.payable.length > 0)
+        : rows;
+  const duplicates = filter === "todos" ? duplicateNames(rows) : [];
+
+  const filterNav = (
+    <SegmentedLinks
+      ariaLabel="Filtrar contactos"
+      options={FILTERS}
+      current={filter}
+      className="self-start"
+    />
+  );
 
   return (
     <Page>
@@ -124,8 +206,47 @@ export default async function ContactosPage() {
               </PanelButton>
             }
           />
+        ) : visible.length === 0 ? (
+          // El filtro no deja a nadie: sin buscador, que no tendría qué buscar.
+          <>
+            {filterNav}
+            <Card className="py-6 text-center text-sm text-muted">
+              {filter === "cobrar"
+                ? "Nadie te debe ahora mismo."
+                : "No le debes a nadie ahora mismo."}
+            </Card>
+          </>
         ) : (
-          <ContactsBrowser contacts={rows} />
+          <ContactsBrowser contacts={visible} toolbar={filterNav} />
+        )}
+
+        {duplicates.length > 0 && (
+          // Aviso discreto, no un encabezado: los duplicados no son un error
+          // (los antiguos y los que entran del teléfono) y se arreglan
+          // fusionando. UN solo enlace, que no lleva el nombre del contacto:
+          // cada fila de la lista sigue siendo el único enlace con su nombre.
+          <Card
+            role="note"
+            className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-ink-soft"
+          >
+            <p className="min-w-0 flex-1 basis-60">
+              {duplicates.length === 1
+                ? `Hay ${duplicates[0].count} contactos llamados «${duplicates[0].name}».`
+                : `Hay contactos con el nombre repetido: ${duplicates
+                    .map((group) => `«${group.name}»`)
+                    .join(", ")}.`}{" "}
+              Si son la misma persona, fusiónalos.
+            </p>
+            <Link
+              href={panelHref(
+                `/contactos/${duplicates[0].id}`,
+                MERGE_CONTACT_PANEL
+              )}
+              className="rounded-md font-semibold text-brand-ink hover:text-brand-mid focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              Revisar
+            </Link>
+          </Card>
         )}
       </PageBody>
 

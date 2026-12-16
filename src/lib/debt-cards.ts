@@ -4,8 +4,9 @@
 
 import type { Prisma } from "@prisma/client";
 import { daysUntil } from "@/lib/dates";
+import { debtProgress, sumAmounts } from "@/lib/debts-core";
 import type { DisplayCurrency } from "@/lib/format";
-import { nextPending } from "@/lib/plans-core";
+import { nextPending, planContactName } from "@/lib/plans-core";
 
 // ── Deudas ───────────────────────────────────────────────────────────────────
 
@@ -47,7 +48,10 @@ export interface DebtCardData {
 }
 
 export function toDebtCard(debt: DebtForCard): DebtCardData {
-  const paidMinor = debt.payments.reduce((sum, p) => sum + p.amountMinor, 0);
+  const { paidMinor, remainingMinor, pct } = debtProgress(
+    debt.totalMinor,
+    sumAmounts(debt.payments)
+  );
   const next = nextPending(debt.plans.flatMap((plan) => plan.installments));
   return {
     id: debt.id,
@@ -63,11 +67,8 @@ export function toDebtCard(debt: DebtForCard): DebtCardData {
     },
     totalMinor: debt.totalMinor,
     paidMinor,
-    remainingMinor: debt.totalMinor - paidMinor,
-    pct: Math.min(
-      100,
-      Math.round((paidMinor / Math.max(1, debt.totalMinor)) * 100)
-    ),
+    remainingMinor,
+    pct,
     nextDueAt: next?.dueAt ?? null,
   };
 }
@@ -86,10 +87,18 @@ export const PLAN_CARD_INCLUDE = {
       payments: { select: { amountMinor: true } },
     },
   },
+  // Solo la próxima cuota pendiente + el conteo de saldadas. Un plan
+  // materializa UNA cuota pendiente a la vez (la siguiente nace al saldar u
+  // omitir la actual, ver advancePlan), así que no hace falta traer el
+  // historial entero: antes se cargaban todas las cuotas de todos los planes
+  // (52 filas al año por plan semanal) solo para contarlas en JS.
   installments: {
+    where: { status: "PENDING" },
     select: { id: true, dueAt: true, amountMinor: true, status: true },
     orderBy: { dueAt: "asc" },
+    take: 1,
   },
+  _count: { select: { installments: { where: { status: "PAID" } } } },
 } satisfies Prisma.PaymentPlanInclude;
 
 type PlanForCard = Prisma.PaymentPlanGetPayload<{
@@ -119,7 +128,7 @@ export interface PlanCardData {
 }
 
 export function toPlanCard(plan: PlanForCard): PlanCardData {
-  const next = nextPending(plan.installments);
+  const next = plan.installments[0] ?? null;
   return {
     id: plan.id,
     description: plan.description,
@@ -132,20 +141,16 @@ export function toPlanCard(plan: PlanForCard): PlanCardData {
       decimalPlaces: plan.currency.decimalPlaces,
     },
     amountMinor: plan.amountMinor,
-    contactName: plan.contact?.name ?? plan.debt?.contact.name ?? null,
+    contactName: planContactName(plan),
     settleAccountId: plan.accountId ?? plan.debt?.accountId ?? null,
     debtRemainingMinor: plan.debt
-      ? plan.debt.totalMinor -
-        plan.debt.payments.reduce((sum, p) => sum + p.amountMinor, 0)
+      ? plan.debt.totalMinor - sumAmounts(plan.debt.payments)
       : null,
     next: next
       ? { id: next.id, dueAt: next.dueAt, amountMinor: next.amountMinor }
       : null,
     nextDueAt: next?.dueAt ?? null,
-    paidCount: plan.installments.filter((inst) => inst.status === "PAID")
-      .length,
-    overdue: plan.installments.some(
-      (inst) => inst.status === "PENDING" && daysUntil(inst.dueAt) < 0
-    ),
+    paidCount: plan._count.installments,
+    overdue: next !== null && daysUntil(next.dueAt) < 0,
   };
 }

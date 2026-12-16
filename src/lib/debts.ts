@@ -3,6 +3,12 @@ import "server-only";
 import { cache } from "react";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import {
+  compareDebtsByUrgency,
+  debtProgress,
+  sumAmounts,
+} from "@/lib/debts-core";
+import { nextPending } from "@/lib/plans-core";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -101,3 +107,89 @@ export function upcomingInstallments(userId: string, withinDays = 7) {
 export type UpcomingInstallment = Awaited<
   ReturnType<typeof upcomingInstallments>
 >[number];
+
+export interface OpenDebtOverview {
+  id: string;
+  direction: string;
+  description: string;
+  createdAt: Date;
+  totalMinor: number;
+  paidMinor: number;
+  remainingMinor: number;
+  pct: number;
+  currencyId: string;
+  currency: { id: string; code: string; decimalPlaces: number };
+  contactId: string;
+  contactName: string;
+  nextDueAt: Date | null;
+}
+
+// cache() de React, como arriba: varios gadgets de Inicio (y quien arma las
+// opciones del personalizador) piden las deudas abiertas en el mismo render y
+// comparten esta única consulta.
+const loadOpenDebtsOverview = cache(
+  async (userId: string): Promise<OpenDebtOverview[]> => {
+    const debts = await prisma.debt.findMany({
+      where: { userId, status: "OPEN" },
+      select: {
+        id: true,
+        direction: true,
+        description: true,
+        createdAt: true,
+        totalMinor: true,
+        currencyId: true,
+        contact: { select: { id: true, name: true } },
+        currency: { select: { id: true, code: true, decimalPlaces: true } },
+        payments: { select: { amountMinor: true } },
+        // Solo hace falta la primera cuota pendiente de cada plan activo.
+        plans: {
+          where: { active: true },
+          select: {
+            installments: {
+              where: { status: "PENDING" },
+              select: { dueAt: true, status: true },
+              orderBy: { dueAt: "asc" },
+              take: 1,
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    return debts
+      .map((debt): OpenDebtOverview => {
+        const progress = debtProgress(
+          debt.totalMinor,
+          sumAmounts(debt.payments)
+        );
+        const next = nextPending(
+          debt.plans.flatMap((plan) => plan.installments)
+        );
+        return {
+          id: debt.id,
+          direction: debt.direction,
+          description: debt.description,
+          createdAt: debt.createdAt,
+          totalMinor: debt.totalMinor,
+          ...progress,
+          currencyId: debt.currencyId,
+          currency: debt.currency,
+          contactId: debt.contact.id,
+          contactName: debt.contact.name,
+          nextDueAt: next?.dueAt ?? null,
+        };
+      })
+      .sort(compareDebtsByUrgency);
+  }
+);
+
+/**
+ * Deudas ABIERTAS del usuario con su avance y próxima cuota. UNA consulta.
+ * Llegan ordenadas por urgencia (`compareDebtsByUrgency`: vencimiento más
+ * cercano primero). El array se comparte entre quienes lo piden en el mismo
+ * render: NO mutarlo (para reordenar, copiar antes).
+ */
+export function openDebtsOverview(userId: string): Promise<OpenDebtOverview[]> {
+  return loadOpenDebtsOverview(userId);
+}

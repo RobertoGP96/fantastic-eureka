@@ -1,17 +1,53 @@
-// Servicio de preferencias del dashboard. Lógica extraída de
-// src/app/actions/dashboard-actions.ts sin cambios de comportamiento.
+// Servicio de preferencias del dashboard. Lo comparten la server action web
+// (src/app/actions/dashboard-actions.ts) y la operación `dashboard.savePrefs`
+// de la API móvil.
 
 import {
   normalizeDashboardPrefs,
   serializeDashboardPrefs,
+  type DashboardWidget,
 } from "@/lib/dashboard-prefs";
 import { dashboardPrefsSchema, type ActionResult } from "@/lib/schemas";
 import { unexpectedFailure, type ServiceContext } from "./context";
 
+/** Campos de un gadget que apuntan a una fila del usuario. */
+type ReferenceKey =
+  | "accountId"
+  | "fromCurrencyId"
+  | "toCurrencyId"
+  | "debtId"
+  | "planId";
+
+function referencedIds(
+  widgets: readonly DashboardWidget[],
+  ...keys: ReferenceKey[]
+): Set<string> {
+  const ids = new Set<string>();
+  for (const widget of widgets) {
+    for (const key of keys) {
+      const id = widget[key];
+      if (id) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+/** De `ids`, los que son del usuario. Sin ids no se consulta nada. */
+async function ownedIds(
+  ids: ReadonlySet<string>,
+  find: (ids: string[]) => Promise<{ id: string }[]>
+): Promise<Set<string>> {
+  if (ids.size === 0) return new Set();
+  const rows = await find([...ids]);
+  return new Set(rows.map((row) => row.id));
+}
+
 /**
  * Guarda las preferencias del dashboard en `User.dashboardPrefs`. Los
- * gadgets que referencian cuentas o monedas de otro usuario (o borradas)
- * se descartan en silencio: al renderizar tampoco existirían.
+ * gadgets que referencian cuentas, monedas, deudas o mensualidades de otro
+ * usuario (o borradas) se descartan en silencio: al renderizar tampoco
+ * existirían. Una deuda saldada o una mensualidad finalizada SÍ se conservan:
+ * siguen siendo del usuario y su tarjeta lo indica.
  */
 export async function saveDashboardPrefs(
   { db, userId }: ServiceContext,
@@ -25,43 +61,43 @@ export async function saveDashboardPrefs(
   try {
     const prefs = normalizeDashboardPrefs(parsed.data);
 
-    // Propiedad: cuentas y monedas referenciadas deben ser del usuario.
-    const accountIds = new Set<string>([
-      ...prefs.widgets.flatMap((w) => (w.accountId ? [w.accountId] : [])),
+    // Propiedad: todo lo referenciado debe ser del usuario. Una consulta por
+    // modelo (nunca una por gadget) y ninguna si nadie lo referencia.
+    const accountIds = new Set([
+      ...referencedIds(prefs.widgets, "accountId"),
       ...(prefs.accountIds ?? []),
     ]);
-    const currencyIds = new Set<string>(
-      prefs.widgets.flatMap((w) =>
-        w.type === "ratePair" ? [w.fromCurrencyId!, w.toCurrencyId!] : []
-      )
-    );
-    const [ownAccounts, ownCurrencies] = await Promise.all([
-      accountIds.size > 0
-        ? db.account.findMany({
-            where: { id: { in: [...accountIds] }, userId },
-            select: { id: true },
-          })
-        : Promise.resolve([]),
-      currencyIds.size > 0
-        ? db.currency.findMany({
-            where: { id: { in: [...currencyIds] }, userId },
-            select: { id: true },
-          })
-        : Promise.resolve([]),
-    ]);
-    const validAccounts = new Set(ownAccounts.map((a) => a.id));
-    const validCurrencies = new Set(ownCurrencies.map((c) => c.id));
+    const where = (ids: string[]) => ({ id: { in: ids }, userId });
+    const select = { id: true } as const;
+    const [validAccounts, validCurrencies, validDebts, validPlans] =
+      await Promise.all([
+        ownedIds(accountIds, (ids) =>
+          db.account.findMany({ where: where(ids), select })
+        ),
+        ownedIds(
+          referencedIds(prefs.widgets, "fromCurrencyId", "toCurrencyId"),
+          (ids) => db.currency.findMany({ where: where(ids), select })
+        ),
+        ownedIds(referencedIds(prefs.widgets, "debtId"), (ids) =>
+          db.debt.findMany({ where: where(ids), select })
+        ),
+        ownedIds(referencedIds(prefs.widgets, "planId"), (ids) =>
+          db.paymentPlan.findMany({ where: where(ids), select })
+        ),
+      ]);
 
-    const widgets = prefs.widgets.filter((w) => {
-      if (w.accountId && !validAccounts.has(w.accountId)) return false;
-      if (w.type === "ratePair") {
-        return (
-          validCurrencies.has(w.fromCurrencyId!) &&
-          validCurrencies.has(w.toCurrencyId!)
-        );
-      }
-      return true;
-    });
+    // Un campo ausente no descarta nada (no aplica a ese tipo o es opcional):
+    // los obligatorios ya los exigió normalizeDashboardPrefs.
+    const owned = (valid: ReadonlySet<string>, id: string | undefined) =>
+      id === undefined || valid.has(id);
+    const widgets = prefs.widgets.filter(
+      (widget) =>
+        owned(validAccounts, widget.accountId) &&
+        owned(validCurrencies, widget.fromCurrencyId) &&
+        owned(validCurrencies, widget.toCurrencyId) &&
+        owned(validDebts, widget.debtId) &&
+        owned(validPlans, widget.planId)
+    );
     const cleaned = normalizeDashboardPrefs({
       sections: prefs.sections,
       widgets,

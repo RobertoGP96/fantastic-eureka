@@ -26,15 +26,23 @@ interface AccountOption {
   name: string;
 }
 
-/** Abono a una deuda (vive en un drawer del detalle de la deuda). */
+/**
+ * Abono a una deuda (vive en un drawer del detalle de la deuda). Habla en el
+ * sentido de la deuda — «cobro» si me deben, «pago» si debo — y dice qué le
+ * pasa a la cuenta: antes todo era «abono» y no se sabía si el dinero
+ * entraba o salía.
+ */
 export function DebtPaymentForm({
   debtId,
+  direction,
   accounts,
   currencyCode,
   remainingLabel,
   defaultAccountId,
 }: {
   debtId: string;
+  /** RECEIVABLE (me deben: el abono es un cobro) | PAYABLE (debo: un pago). */
+  direction: string;
   accounts: AccountOption[];
   currencyCode: string;
   /** Pendiente ya formateado («2 000 CUP»), como referencia. */
@@ -43,6 +51,7 @@ export function DebtPaymentForm({
 }) {
   const { showToast } = useUI();
   const { setBusy, close } = useFormDrawer();
+  const receivable = direction === "RECEIVABLE";
   // Arranca en la cuenta vinculada a la deuda (si sigue disponible).
   const [accountId, setAccountId] = useState(
     accounts.find((account) => account.id === defaultAccountId)?.id ??
@@ -58,7 +67,8 @@ export function DebtPaymentForm({
     return (
       <FormDrawerBody>
         <p className="rounded-xl border border-line bg-card px-3.5 py-3 text-sm text-muted">
-          Crea una cuenta en {currencyCode} para poder registrar abonos.
+          Crea una cuenta en {currencyCode} para poder registrar{" "}
+          {receivable ? "cobros" : "pagos"}.
         </p>
       </FormDrawerBody>
     );
@@ -79,7 +89,13 @@ export function DebtPaymentForm({
     if (result.success) {
       // `saving` sigue en true mientras se cierra: un segundo toque no
       // registra otro abono.
-      showToast(result.data.settled ? "Deuda saldada 🎉" : "Abono registrado");
+      showToast(
+        result.data.settled
+          ? "Deuda saldada"
+          : receivable
+            ? "Cobro registrado"
+            : "Pago registrado"
+      );
       close();
     } else {
       setSaving(false);
@@ -134,6 +150,13 @@ export function DebtPaymentForm({
             placeholder="Detalle del abono"
           />
         </Field>
+        {/* Fuera de los <label>: una pista dentro cambiaría el nombre
+            accesible del campo, que los tests casan de forma exacta. */}
+        <p className="text-xs text-muted">
+          {receivable
+            ? "Entra en la cuenta como ingreso y baja lo que te deben."
+            : "Sale de la cuenta como gasto y baja lo que debes."}
+        </p>
         <FormError>{error}</FormError>
       </FormDrawerBody>
       <FormDrawerFooter>
@@ -143,7 +166,11 @@ export function DebtPaymentForm({
           className="flex-1"
           disabled={saving || !amount.trim() || !accountId}
         >
-          {saving ? "Guardando…" : "Registrar abono"}
+          {saving
+            ? "Guardando…"
+            : receivable
+              ? "Registrar cobro"
+              : "Registrar pago"}
         </Button>
       </FormDrawerFooter>
     </form>

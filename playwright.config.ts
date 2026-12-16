@@ -30,7 +30,10 @@ export default defineConfig({
     baseURL: BASE_URL,
     locale: "es-ES",
     timezoneId: TIME_ZONE,
-    trace: "on-first-retry",
+    // Traza de cada test, conservada solo si falla: en local no hay
+    // reintentos, así que "on-first-retry" nunca dejaba nada con lo que
+    // diagnosticar un fallo intermitente (peticiones, consola, DOM).
+    trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
   projects: [
@@ -68,6 +71,10 @@ export default defineConfig({
     url: BASE_URL,
     reuseExistingServer: false,
     timeout: 180_000,
+    // Los tiempos de cada petición del dev server (`POST /deudas/… in N ms`)
+    // salen por stdout y Playwright los descarta por defecto: con ellos se ve
+    // si un paso lento fue el servidor o el cliente.
+    stdout: "pipe",
     // Las DOS URLs: el runtime usa DATABASE_URL (pooler) y las migraciones
     // DIRECT_URL; si faltara la segunda, `migrate deploy` iría al schema real.
     env: {

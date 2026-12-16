@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import { createCashAccount, saldoActual } from "./helpers";
 
 // Flujo 1: crear una cuenta de efectivo con saldo inicial y comprobar que su

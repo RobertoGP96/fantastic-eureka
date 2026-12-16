@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Check, Search } from "lucide-react";
 import { EntityAvatar } from "@/components/entity-avatar";
 import {
@@ -10,10 +10,11 @@ import {
   useFormDrawer,
 } from "@/components/form-drawer";
 import { FormError } from "@/components/form-field";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { mergeContacts } from "@/app/actions/contact-actions";
-import { filterContacts } from "@/lib/contacts-core";
+import { filterContacts, normalizeContactName } from "@/lib/contacts-core";
 import type { ContactOption } from "@/lib/form-option-types";
 import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
@@ -38,10 +39,22 @@ export function MergeContactForm({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const visible = useMemo(
-    () => filterContacts(candidates, query),
-    [candidates, query]
-  );
+  const groupRef = useRef<HTMLDivElement>(null);
+
+  // Los que se llaman igual van arriba y marcados: son el duplicado que casi
+  // siempre se viene a fusionar (se llega aquí desde el aviso de la lista).
+  const sourceKey = normalizeContactName(source.name);
+  const visible = useMemo(() => {
+    const sameName = (contact: ContactOption) =>
+      normalizeContactName(contact.name) === sourceKey;
+    const found = filterContacts(candidates, query);
+    return [
+      ...found.filter(sameName).map((contact) => ({ contact, same: true })),
+      ...found
+        .filter((contact) => !sameName(contact))
+        .map((contact) => ({ contact, same: false })),
+    ];
+  }, [candidates, query, sourceKey]);
   const target = candidates.find((contact) => contact.id === targetId) ?? null;
 
   if (candidates.length === 0) {
@@ -53,6 +66,36 @@ export function MergeContactForm({
       </FormDrawerBody>
     );
   }
+
+  // Grupo de radios de verdad: UNA parada de tabulador (la opción elegida o,
+  // si no hay, la primera) y las flechas mueven foco y selección a la vez.
+  const tabStopId = visible.some(({ contact }) => contact.id === targetId)
+    ? targetId
+    : (visible[0]?.contact.id ?? null);
+
+  const onRadioKeyDown = (event: KeyboardEvent, index: number) => {
+    const last = visible.length - 1;
+    const next =
+      event.key === "ArrowDown" || event.key === "ArrowRight"
+        ? index === last
+          ? 0
+          : index + 1
+        : event.key === "ArrowUp" || event.key === "ArrowLeft"
+          ? index === 0
+            ? last
+            : index - 1
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? last
+              : null;
+    if (next === null) return;
+    event.preventDefault();
+    setTargetId(visible[next].contact.id);
+    groupRef.current
+      ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+      [next]?.focus();
+  };
 
   const submit = async () => {
     if (!target) return;
@@ -103,14 +146,17 @@ export function MergeContactForm({
         )}
 
         <div
+          ref={groupRef}
           role="radiogroup"
           aria-label="Fusionar con"
           className="flex flex-col gap-1.5"
         >
           {visible.length === 0 && (
-            <p className="px-1 text-sm text-muted">Ningún contacto coincide.</p>
+            <p role="status" className="px-1 text-sm text-muted">
+              Ningún contacto coincide.
+            </p>
           )}
-          {visible.map((contact) => {
+          {visible.map(({ contact, same }, index) => {
             const selected = contact.id === targetId;
             return (
               <button
@@ -118,7 +164,9 @@ export function MergeContactForm({
                 type="button"
                 role="radio"
                 aria-checked={selected}
+                tabIndex={contact.id === tabStopId ? 0 : -1}
                 onClick={() => setTargetId(contact.id)}
+                onKeyDown={(event) => onRadioKeyDown(event, index)}
                 className={cn(
                   "flex min-h-11 items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                   // Tinte de acento solo para la opción elegida.
@@ -135,6 +183,7 @@ export function MergeContactForm({
                 <span className="min-w-0 flex-1 truncate text-sm font-medium text-heading">
                   {contact.name}
                 </span>
+                {same && <Badge variant="neutral">Mismo nombre</Badge>}
                 {selected && (
                   <Check className="size-4 flex-none text-brand-ink" />
                 )}

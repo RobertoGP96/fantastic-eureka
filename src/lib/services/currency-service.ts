@@ -96,7 +96,7 @@ export async function toggleCurrency(
     if (currency.isBase && currency.active) {
       return {
         success: false,
-        error: "La moneda base no se puede desactivar; primero cambia la base",
+        error: "La moneda base no se puede ocultar; primero cambia la base",
       };
     }
 

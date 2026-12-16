@@ -14,6 +14,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { logoutUser } from "@/app/actions/auth-actions";
 import { initials as nameInitials } from "@/lib/initials";
+import { runAction } from "@/lib/run-action";
+import { useUI } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
 /**
@@ -23,6 +25,34 @@ import { cn } from "@/lib/utils";
  */
 export function initials(name: string): string {
   return nameInitials(name, "U");
+}
+
+/**
+ * «Cerrar sesión», el mismo en los tres sitios que lo ofrecen (este menú, el
+ * bloque de usuario de la barra lateral y la fila de /mas). Pasa por
+ * runAction y solo navega si el cierre salió bien: antes, sin red la promesa
+ * se rechazaba sin que nadie la recogiera, y si el servidor fallaba se iba
+ * igualmente a /auth/login con la sesión viva (y el middleware devolvía al
+ * usuario a la app).
+ *
+ * Resuelve a `true` si ya está navegando al login y a `false` si falló (el
+ * aviso ya salió por toast): quien pinte un estado «Cerrando sesión…» lo
+ * suelta solo en el segundo caso.
+ */
+export function useLogout(): () => Promise<boolean> {
+  const router = useRouter();
+  const { showToast } = useUI();
+
+  return async () => {
+    const result = await runAction(() => logoutUser());
+    if (result.success) {
+      router.push("/auth/login");
+      router.refresh();
+      return true;
+    }
+    showToast(result.error);
+    return false;
+  };
 }
 
 /** Avatar con menú de usuario (cabecera de Inicio en móvil). */
@@ -35,13 +65,7 @@ export function UserMenu({
   userEmail: string;
   className?: string;
 }) {
-  const router = useRouter();
-
-  const logout = async () => {
-    await logoutUser();
-    router.push("/auth/login");
-    router.refresh();
-  };
+  const logout = useLogout();
 
   return (
     <DropdownMenu>
@@ -59,11 +83,7 @@ export function UserMenu({
           </Avatar>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        sideOffset={8}
-        className="min-w-52 rounded-xl border-line"
-      >
+      <DropdownMenuContent align="end" sideOffset={8} className="min-w-52">
         <DropdownMenuLabel>
           <div className="flex min-w-0 flex-col">
             <span className="truncate text-sm font-semibold text-heading">

@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fmtRate } from "@/lib/format";
+import { fmtDate, fmtRate } from "@/lib/format";
 
-// Gráfico lineal SVG puro (sin librería de charts) para el histórico de una
+// Gráfico lineal SVG puro (sin librería de charts) para el historial de una
 // tasa: línea 2px con lavado de área al 10%, rejilla recesiva, etiqueta
 // directa solo en el último punto y capa hover con crosshair + tooltip.
+// Colores del sistema: la serie va en `chart-1` (el único acento de los
+// gráficos) y todo el texto en tinta `muted` a 11 px, el mínimo de la escala
+// (`muted-2` es solo para trazos decorativos, como el crosshair).
 
 export interface RatePoint {
   /** Fecha efectiva en epoch ms (serializable de servidor a cliente). */
@@ -22,15 +25,13 @@ interface RateLineChartProps {
 
 const HEIGHT = 220;
 const MARGIN = { top: 14, right: 18, bottom: 26, left: 8 };
+const SERIES = "var(--color-chart-1)";
+const LABEL_SIZE = "11";
 
+// Eje X: día y mes, sin año (la fecha completa del tooltip sí es fmtDate).
 const TICK_DATE = new Intl.DateTimeFormat("es", {
   day: "2-digit",
   month: "short",
-});
-const FULL_DATE = new Intl.DateTimeFormat("es", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
 });
 
 /** Paso "bonito" (1/2/5×10^n) para los ticks del eje Y, en unidades escaladas. */
@@ -49,6 +50,20 @@ export function RateLineChart({
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const pinned = hoverIndex !== null;
+
+  // En táctil el punto elegido se queda marcado al levantar el dedo (ver
+  // onPointerLeave): se suelta al tocar fuera del gráfico.
+  useEffect(() => {
+    if (!pinned) return;
+    const release = (event: PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setHoverIndex(null);
+      }
+    };
+    document.addEventListener("pointerdown", release);
+    return () => document.removeEventListener("pointerdown", release);
+  }, [pinned]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -119,7 +134,9 @@ export function RateLineChart({
   const activeCoord =
     geometry && hoverIndex !== null ? geometry.coords[hoverIndex] : null;
 
-  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+  // Sirve para pointermove y pointerdown: con el dedo no hay «hover», y sin
+  // el pointerdown un toque no llegaba a mostrar ningún valor.
+  const pickNearest = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!geometry) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - rect.left;
@@ -147,8 +164,17 @@ export function RateLineChart({
           role="img"
           aria-label={`Evolución de la tasa ${fromCode} a ${toCode}: ${points.length} registros, última ${fmtRate(last.rateScaled)}`}
           className="block touch-pan-y select-none"
-          onPointerMove={handlePointerMove}
-          onPointerLeave={() => setHoverIndex(null)}
+          onPointerMove={pickNearest}
+          onPointerDown={pickNearest}
+          onPointerLeave={(e) => {
+            // Al levantar el dedo el navegador también dispara pointerleave:
+            // en táctil el valor se queda a la vista.
+            if (e.pointerType !== "touch") setHoverIndex(null);
+          }}
+          // Un scroll vertical que empieza con el dedo sobre el gráfico (el
+          // SVG es touch-pan-y) dispara pointerdown y luego pointercancel: sin
+          // esto el tooltip quedaba fijado en un punto que nadie tocó.
+          onPointerCancel={() => setHoverIndex(null)}
         >
           {/* Rejilla recesiva: hairline por tick Y, valor en tinta muted */}
           {geometry.ticks.map((tick) => (
@@ -164,8 +190,8 @@ export function RateLineChart({
               <text
                 x={MARGIN.left}
                 y={geometry.y(tick) - 4}
-                fontSize="10"
-                fill="var(--color-muted-2)"
+                fontSize={LABEL_SIZE}
+                fill="var(--color-muted)"
                 className="money"
               >
                 {fmtRate(tick)}
@@ -177,7 +203,7 @@ export function RateLineChart({
           {geometry.areaPath && (
             <path
               d={geometry.areaPath}
-              fill="var(--color-brand)"
+              fill={SERIES}
               opacity="0.1"
             />
           )}
@@ -187,7 +213,7 @@ export function RateLineChart({
             <path
               d={geometry.linePath}
               fill="none"
-              stroke="var(--color-brand)"
+              stroke={SERIES}
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -209,7 +235,7 @@ export function RateLineChart({
                 cx={activeCoord.x}
                 cy={activeCoord.y}
                 r="5"
-                fill="var(--color-brand)"
+                fill={SERIES}
                 stroke="var(--color-card)"
                 strokeWidth="2"
               />
@@ -217,14 +243,14 @@ export function RateLineChart({
           )}
 
           {/* Punto final con anillo de superficie + etiqueta directa (solo
-              el último valor; el resto vive en ticks, tooltip e histórico) */}
+              el último valor; el resto vive en ticks, tooltip e historial) */}
           {hoverIndex === null && (
             <g>
               <circle
                 cx={geometry.coords[geometry.coords.length - 1].x}
                 cy={geometry.coords[geometry.coords.length - 1].y}
                 r="4.5"
-                fill="var(--color-brand)"
+                fill={SERIES}
                 stroke="var(--color-card)"
                 strokeWidth="2"
               />
@@ -232,7 +258,7 @@ export function RateLineChart({
                 x={geometry.coords[geometry.coords.length - 1].x - 8}
                 y={geometry.coords[geometry.coords.length - 1].y - 10}
                 textAnchor="end"
-                fontSize="11"
+                fontSize={LABEL_SIZE}
                 fontWeight="600"
                 fill="var(--color-ink-soft)"
                 className="money"
@@ -246,7 +272,7 @@ export function RateLineChart({
           <text
             x={MARGIN.left}
             y={HEIGHT - 8}
-            fontSize="10"
+            fontSize={LABEL_SIZE}
             fill="var(--color-muted)"
           >
             {TICK_DATE.format(new Date(points[0].t))}
@@ -256,7 +282,7 @@ export function RateLineChart({
               x={width - MARGIN.right}
               y={HEIGHT - 8}
               textAnchor="end"
-              fontSize="10"
+              fontSize={LABEL_SIZE}
               fill="var(--color-muted)"
             >
               {TICK_DATE.format(new Date(last.t))}
@@ -275,7 +301,7 @@ export function RateLineChart({
           }}
         >
           <div className="text-[11px] whitespace-nowrap text-muted">
-            {FULL_DATE.format(new Date(active.t))}
+            {fmtDate(new Date(active.t))}
           </div>
           <div className="money text-sm font-semibold whitespace-nowrap text-heading">
             1 {fromCode} = {fmtRate(active.rateScaled)} {toCode}

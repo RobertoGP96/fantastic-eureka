@@ -16,6 +16,11 @@ function revalidateDebtPaths(debtId: string, accountId?: string) {
   revalidatePath(`/deudas/${debtId}`);
   // La lista de mensualidades incluye los planes ligados a deudas.
   revalidatePath("/mensualidades");
+  // La lista de contactos muestra saldos pendientes y la ficha de cada uno
+  // lista sus deudas y mensualidades (con el pago de cuotas embebido); crear
+  // una deuda o un plan puede, además, crear el contacto.
+  revalidatePath("/contactos");
+  revalidatePath("/(app)/contactos/[id]", "page");
   if (accountId) {
     revalidatePath("/cuentas");
     revalidatePath(`/cuentas/${accountId}`);

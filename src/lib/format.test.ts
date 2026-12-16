@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  fmtDate,
+  fmtDateTime,
   fmtMinor,
   fmtMinorParts,
   fmtRate,
@@ -74,6 +76,34 @@ describe("fmtRate", () => {
 
   it("separa miles en la parte entera", () => {
     expect(fmtRate(12_345_678_900)).toBe("1 234 567.89");
+  });
+});
+
+// Las fechas se construyen con componentes LOCALES y se formatean en la zona
+// del proceso: el resultado no depende de la zona horaria de la máquina.
+describe("fmtDate", () => {
+  it("pinta día de dos dígitos, mes corto y año", () => {
+    expect(fmtDate(new Date(2026, 11, 12))).toBe("12 dic 2026");
+    expect(fmtDate(new Date(2026, 0, 5))).toBe("05 ene 2026");
+  });
+
+  it("ignora la hora: usa el día local", () => {
+    expect(fmtDate(new Date(2026, 11, 12, 0, 0, 0))).toBe("12 dic 2026");
+    expect(fmtDate(new Date(2026, 11, 12, 23, 59, 59))).toBe("12 dic 2026");
+  });
+});
+
+describe("fmtDateTime", () => {
+  it("añade la hora en 24 h con dos dígitos", () => {
+    expect(fmtDateTime(new Date(2026, 11, 12, 14, 5))).toBe(
+      "12 dic 2026, 14:05"
+    );
+    expect(fmtDateTime(new Date(2026, 0, 5, 9, 3))).toBe("05 ene 2026, 09:03");
+  });
+
+  it("empieza por la misma fecha que fmtDate", () => {
+    const date = new Date(2026, 6, 7, 15, 30);
+    expect(fmtDateTime(date).startsWith(fmtDate(date))).toBe(true);
   });
 });
 
