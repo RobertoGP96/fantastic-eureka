@@ -52,6 +52,20 @@ describe("StatCard", () => {
     expect(link).toHaveTextContent("45 000 CUP");
   });
 
+  it("el anillo de foco solo existe cuando es enlace", () => {
+    const { container, rerender } = render(
+      <StatCard label="Por cobrar" value="45 000" href="/deudas" />
+    );
+    expect(screen.getByRole("link").getAttribute("class")).toContain(
+      "focus-visible:ring-ring"
+    );
+
+    rerender(<StatCard label="Por cobrar" value="45 000" />);
+    expect(container.firstElementChild!.getAttribute("class")).not.toContain(
+      "focus-visible:"
+    );
+  });
+
   it("omite el mini-gráfico con menos de dos puntos", () => {
     const { container, rerender } = render(
       <StatCard label="Neto" value="1" sparkline={[5]} />

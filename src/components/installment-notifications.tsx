@@ -1,6 +1,7 @@
 import { upcomingInstallments, type UpcomingInstallment } from "@/lib/debts";
 import { daysUntil, dueLabel } from "@/lib/dates";
 import { fmtMinor } from "@/lib/format";
+import { dueTone, installmentHref, planContactName } from "@/lib/plans-core";
 import { PLAN_KIND_LABELS, type PlanKind } from "@/lib/domain";
 import {
   NotificationsBell,
@@ -9,24 +10,29 @@ import {
 
 const MAX_NOTICES = 8;
 
-/** Cuotas por vencer → avisos serializables para la campana (cliente). */
+/**
+ * Cuotas por vencer → avisos serializables para la campana (cliente). Los
+ * textos que dependen de «hoy» se resuelven AQUÍ, en el servidor: en el
+ * navegador la zona horaria puede dar otro día y romper la hidratación.
+ */
 export function toInstallmentNotices(
   rows: readonly UpcomingInstallment[]
 ): InstallmentNotice[] {
   return rows.slice(0, MAX_NOTICES).map((row) => {
-    const contactName = row.plan.contact?.name ?? row.plan.debt?.contact.name;
+    const contactName = planContactName(row.plan);
     const kindLabel =
       PLAN_KIND_LABELS[row.plan.kind as PlanKind] ?? row.plan.kind;
+    const days = daysUntil(row.dueAt);
     return {
       id: row.id,
-      href: row.plan.debtId
-        ? `/deudas/${row.plan.debtId}`
-        : `/mensualidades/${row.plan.id}`,
+      href: installmentHref(row.plan),
       title: row.plan.description,
       subtitle: contactName ? `${kindLabel} · ${contactName}` : kindLabel,
       amountText: fmtMinor(row.amountMinor, row.plan.currency),
       dueText: dueLabel(row.dueAt),
-      overdue: daysUntil(row.dueAt) < 0,
+      kind: row.plan.kind,
+      dueTone: dueTone(days),
+      overdue: days < 0,
     };
   });
 }

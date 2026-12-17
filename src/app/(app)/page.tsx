@@ -21,7 +21,11 @@ import { toInstallmentNotices } from "@/components/installment-notifications";
 import { NotificationsBell } from "@/components/notifications-bell";
 import { MonthlyBars, MonthlyBarsLegend } from "@/components/monthly-bars";
 import { UserMenu } from "@/components/user-menu";
-import { DashboardCustomizer } from "@/components/dashboard-customizer";
+import {
+  DashboardCustomizer,
+  type CustomizerDebt,
+  type CustomizerPlan,
+} from "@/components/dashboard-customizer";
 import { Card } from "@/components/ui/card";
 import { requireSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -37,6 +41,7 @@ import {
   type RowSpan,
 } from "@/lib/dashboard-layout";
 import {
+  DASHBOARD_SECTIONS,
   parseDashboardPrefs,
   type DashboardSectionKey,
 } from "@/lib/dashboard-prefs";
@@ -46,13 +51,24 @@ import {
   CurrencyTotalsWidget,
   IncomeCardWidget,
   RatePairWidget,
+  WidgetGuard,
+  WidgetLoadError,
 } from "@/components/dashboard-widgets";
+import {
+  DebtCardWidget,
+  DebtsSummaryWidget,
+  PlanCardWidget,
+  PlansSummaryWidget,
+  loadDebtCards,
+  loadPlanCards,
+} from "@/components/commitment-widgets";
 import { BentoPanel } from "@/components/bento-panel";
-import { upcomingInstallments } from "@/lib/debts";
+import { openDebtsOverview, upcomingInstallments } from "@/lib/debts";
 import { ACCOUNT_TYPE_LABELS, type AccountType } from "@/lib/domain";
 import { dashboardMetrics } from "@/lib/metrics";
 import { fmtMinor, fmtMinorParts } from "@/lib/format";
 import { invertRateScaled } from "@/lib/money";
+import { activePlansOverview } from "@/lib/plans";
 import { pairRateSeries } from "@/lib/rates";
 import { panelHref } from "@/lib/panel-core";
 import { pairKey } from "@/lib/rate-resolve";
@@ -92,41 +108,89 @@ const MONTH_NAME = new Intl.DateTimeFormat("es", {
 /** Sección de Inicio: recibe la clase de su celda en la fila. */
 type SectionRender = (className?: string) => ReactNode;
 
+/**
+ * Espera una carga que solo alimenta gadgets (o las listas del
+ * personalizador): si falla se registra y devuelve null en vez de lanzar. Un
+ * fallo ahí deja SU gadget con el aviso de error, no Inicio entero caído — el
+ * personalizador vive en esta página y es la única forma de quitarlo.
+ */
+async function settle<T>(what: string, load: Promise<T>): Promise<T | null> {
+  try {
+    return await load;
+  } catch (error) {
+    console.error(`Inicio (${what}):`, error);
+    return null;
+  }
+}
+
 export default async function HomePage() {
   const user = await requireSessionUser();
 
-  // La base se resuelve primero (consulta mínima) para que las métricas entren
-  // en el mismo Promise.all y no sumen su latencia en serie.
-  const base = await prisma.currency.findFirst({
-    where: { isBase: true, userId: user.id },
-  });
-  const [accounts, metrics, userRow, currencies, rates, upcoming] =
-    await Promise.all([
-      listAccountsWithBalances(user.id),
-      base ? dashboardMetrics(user.id, base) : Promise.resolve(null),
-      prisma.user.findUnique({
-        where: { id: user.id },
-        select: { dashboardPrefs: true },
-      }),
-      prisma.currency.findMany({
-        where: { userId: user.id, active: true },
-        orderBy: [{ isBase: "desc" }, { code: "asc" }],
-        select: { id: true, code: true },
-      }),
-      // cache(): dashboardMetrics ya la resolvió por dentro; no repite consulta.
-      latestRatesByCurrency(user.id),
-      // La página carga las cuotas (y no el componente) para saber ANTES de
-      // repartir columnas si «Próximos vencimientos» existe. cache(): la
-      // campana del layout comparte esta misma consulta.
-      upcomingInstallments(user.id, 7),
-    ]);
+  // Primera tanda, mínima: la moneda base y las preferencias. Con ellas ya se
+  // sabe qué necesita la página, y TODO lo demás —métricas y consultas que
+  // solo usa algún gadget— entra en un único Promise.all en vez de ir sumando
+  // viajes a la base de datos en serie.
+  const [base, userRow] = await Promise.all([
+    prisma.currency.findFirst({ where: { isBase: true, userId: user.id } }),
+    prisma.user.findUnique({
+      where: { id: user.id },
+      select: { dashboardPrefs: true },
+    }),
+  ]);
   const prefs = parseDashboardPrefs(userRow?.dashboardPrefs);
 
-  // Serie de tasas solo si algún gadget la usa; si el par no tiene serie
-  // directa se muestra la inversa invirtiendo cada punto.
-  const rateSeries = prefs.widgets.some((w) => w.type === "ratePair")
-    ? await pairRateSeries(user.id)
-    : null;
+  // Ids de las tarjetas de deuda / mensualidad: UNA consulta por tipo para
+  // todas sus tarjetas, y ninguna si no hay gadgets de ese tipo.
+  const idsOf = (key: "debtId" | "planId") =>
+    prefs.widgets.flatMap((widget) => widget[key] ?? []);
+  const debtCardIds = idsOf("debtId");
+  const planCardIds = idsOf("planId");
+
+  const [
+    accounts,
+    metrics,
+    currencies,
+    rates,
+    upcoming,
+    openDebts,
+    activePlans,
+    rateSeries,
+    debtCards,
+    planCards,
+  ] = await Promise.all([
+    listAccountsWithBalances(user.id),
+    base ? dashboardMetrics(user.id, base) : null,
+    prisma.currency.findMany({
+      where: { userId: user.id, active: true },
+      orderBy: [{ isBase: "desc" }, { code: "asc" }],
+      select: { id: true, code: true },
+    }),
+    // cache(): dashboardMetrics ya la resolvió por dentro; no repite consulta.
+    latestRatesByCurrency(user.id),
+    // La página carga las cuotas (y no el componente) para saber ANTES de
+    // repartir columnas si «Próximos vencimientos» existe. cache(): la
+    // campana del layout comparte esta misma consulta.
+    upcomingInstallments(user.id, 7),
+    // Deudas abiertas y mensualidades activas: el personalizador las necesita
+    // siempre (para ofrecer sus tarjetas). cache(): los gadgets de resumen
+    // piden lo mismo al pintarse y reciben esta misma promesa; las deudas,
+    // además, las comparte dashboardMetrics.
+    settle("deudas abiertas", openDebtsOverview(user.id)),
+    settle("mensualidades activas", activePlansOverview(user.id)),
+    // Solo si algún gadget lo usa:
+    prefs.widgets.some((widget) => widget.type === "ratePair")
+      ? settle("series de tasas", pairRateSeries(user.id))
+      : null,
+    debtCardIds.length > 0
+      ? settle("tarjetas de deuda", loadDebtCards(user.id, debtCardIds))
+      : null,
+    planCardIds.length > 0
+      ? settle("tarjetas de mensualidad", loadPlanCards(user.id, planCardIds))
+      : null,
+  ]);
+
+  // Si el par no tiene serie directa se muestra la inversa invirtiendo cada
+  // punto.
   const pairValues = (fromId: string, toId: string): number[] => {
     if (!rateSeries) return [];
     const direct = rateSeries.get(pairKey(fromId, toId));
@@ -166,63 +230,103 @@ export default async function HomePage() {
     false;
   const maxCategory = metrics?.topCategories[0]?.totalMinor ?? 0;
 
-  // Gadgets del panel bento, en el orden del array de preferencias.
+  // Gadgets del panel bento, en el orden del array de preferencias. Cada rama
+  // DEBE devolver un elemento (nunca null): BentoPanel empareja gadgets y
+  // nodos por índice. WidgetGuard aísla el fallo de cada uno.
   const widgetNodes = prefs.widgets.map((widget) => {
-    if (widget.type === "accountCard") {
-      return (
-        <AccountCardWidget
-          key={`widget-${widget.id}`}
-          userId={user.id}
-          widget={widget}
-          account={
-            widget.accountId ? accountById.get(widget.accountId) : undefined
-          }
-        />
-      );
+    const key = `widget-${widget.id}`;
+    switch (widget.type) {
+      case "accountCard":
+        return (
+          <WidgetGuard
+            key={key}
+            render={() =>
+              AccountCardWidget({
+                userId: user.id,
+                widget,
+                account: widget.accountId
+                  ? accountById.get(widget.accountId)
+                  : undefined,
+              })
+            }
+          />
+        );
+      case "currencyTotals":
+        return (
+          <WidgetGuard
+            key={key}
+            render={() => CurrencyTotalsWidget({ accounts })}
+          />
+        );
+      case "incomeCard":
+        return (
+          <WidgetGuard
+            key={key}
+            render={() => IncomeCardWidget({ userId: user.id, widget, base })}
+          />
+        );
+      case "activityMap":
+        return (
+          <WidgetGuard
+            key={key}
+            render={() => ActivityMapWidget({ userId: user.id })}
+          />
+        );
+      case "ratePair": {
+        if (!rateSeries) return <WidgetLoadError key={key} />;
+        // Sin código: la moneda está oculta o se eliminó (el gadget lo dice).
+        const from = currencyById.get(widget.fromCurrencyId ?? "");
+        const to = currencyById.get(widget.toCurrencyId ?? "");
+        return (
+          <WidgetGuard
+            key={key}
+            render={() =>
+              RatePairWidget({
+                fromCode: from?.code,
+                toCode: to?.code,
+                values: from && to ? pairValues(from.id, to.id) : [],
+              })
+            }
+          />
+        );
+      }
+      case "debtsSummary":
+        return (
+          <WidgetGuard
+            key={key}
+            render={() => DebtsSummaryWidget({ userId: user.id, widget })}
+          />
+        );
+      case "debtCard": {
+        if (!debtCards) return <WidgetLoadError key={key} />;
+        // Sin fila: la deuda se eliminó (la tarjeta pinta su aviso).
+        const debt = debtCards.get(widget.debtId ?? "");
+        return (
+          <WidgetGuard key={key} render={() => DebtCardWidget({ debt })} />
+        );
+      }
+      case "plansSummary":
+        return (
+          <WidgetGuard
+            key={key}
+            render={() => PlansSummaryWidget({ userId: user.id, widget })}
+          />
+        );
+      case "planCard": {
+        if (!planCards) return <WidgetLoadError key={key} />;
+        const plan = planCards.get(widget.planId ?? "");
+        return (
+          <WidgetGuard key={key} render={() => PlanCardWidget({ plan })} />
+        );
+      }
+      default: {
+        // Comprobación exhaustiva: un tipo de gadget NUEVO sin su rama aquí
+        // no compila (antes caía sin avisar en la rama de «tasa»).
+        const unhandled: never = widget.type;
+        console.error("Inicio: gadget sin rama", unhandled);
+        return <WidgetLoadError key={key} />;
+      }
     }
-    if (widget.type === "currencyTotals") {
-      return (
-        <CurrencyTotalsWidget key={`widget-${widget.id}`} accounts={accounts} />
-      );
-    }
-    if (widget.type === "incomeCard") {
-      return (
-        <IncomeCardWidget
-          key={`widget-${widget.id}`}
-          userId={user.id}
-          widget={widget}
-          base={base}
-        />
-      );
-    }
-    if (widget.type === "activityMap") {
-      return (
-        <ActivityMapWidget key={`widget-${widget.id}`} userId={user.id} />
-      );
-    }
-    // Lo que queda es ratePair: un tipo NUEVO necesita su rama arriba.
-    const from = currencyById.get(widget.fromCurrencyId ?? "");
-    const to = currencyById.get(widget.toCurrencyId ?? "");
-    if (!from || !to) {
-      return (
-        <Card
-          key={`widget-${widget.id}`}
-          dashed
-          className="text-xs text-muted"
-        >
-          Este gadget de tasa usa una moneda oculta o eliminada. Edítalo o
-          quítalo desde «Personalizar».
-        </Card>
-      );
-    }
-    return (
-      <RatePairWidget
-        key={`widget-${widget.id}`}
-        fromCode={from.code}
-        toCode={to.code}
-        values={pairValues(from.id, to.id)}
-      />
-    );
   });
 
   // Cada sección personalizable como función que recibe la clase de su celda;
@@ -251,7 +355,7 @@ export default async function HomePage() {
           <Link
             key={action.href}
             href={action.href}
-            className="flex flex-col items-center gap-1.5 rounded-xl border border-line bg-card px-1 py-2.5 text-[11px] font-medium text-ink-soft transition-colors hover:bg-subtle hover:text-heading @3xl/main:flex-row @3xl/main:gap-2 @3xl/main:px-3.5 @3xl/main:py-2 @3xl/main:text-sm"
+            className="flex flex-col items-center gap-1.5 rounded-xl border border-line bg-card px-1 py-2.5 text-[11px] font-medium text-ink-soft transition-colors hover:bg-subtle hover:text-heading focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none @3xl/main:flex-row @3xl/main:gap-2 @3xl/main:px-3.5 @3xl/main:py-2 @3xl/main:text-sm"
           >
             <span className="flex size-8 items-center justify-center rounded-lg bg-chip text-brand-ink @3xl/main:size-auto @3xl/main:bg-transparent">
               <Icon className="size-4" />
@@ -360,7 +464,7 @@ export default async function HomePage() {
               <Link
                 key={account.id}
                 href={`/cuentas/${account.id}`}
-                className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-subtle/60"
+                className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-subtle/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
               >
                 <span className="flex size-9 flex-none items-center justify-center rounded-xl bg-chip text-brand-ink">
                   <Icon className="size-[18px]" />
@@ -401,6 +505,47 @@ export default async function HomePage() {
   const totalParts =
     base && total ? fmtMinorParts(total.totalMinor, base) : null;
 
+  // Opciones del personalizador para las tarjetas de deuda y de mensualidad:
+  // se ofrecen las deudas abiertas y las mensualidades activas. Las que una
+  // tarjeta sigue mostrando ya cerradas se añaden marcadas, solo para que el
+  // personalizador pueda rotular ese gadget (no se ofrecen para uno nuevo).
+  const debtOptions = new Map<string, CustomizerDebt>();
+  for (const debt of openDebts ?? []) {
+    debtOptions.set(debt.id, {
+      id: debt.id,
+      label: `${debt.contactName} · ${debt.description}`,
+      contactName: debt.contactName,
+    });
+  }
+  for (const debt of debtCards?.values() ?? []) {
+    if (debt.status === "OPEN" || debtOptions.has(debt.id)) continue;
+    debtOptions.set(debt.id, {
+      id: debt.id,
+      label: `${debt.contactName} · ${debt.description}`,
+      contactName: debt.contactName,
+      closed: true,
+    });
+  }
+  const planLabel = (plan: { description: string; contactName: string | null }) =>
+    `${plan.description}${plan.contactName ? ` · ${plan.contactName}` : ""}`;
+  const planOptions = new Map<string, CustomizerPlan>();
+  for (const plan of activePlans ?? []) {
+    planOptions.set(plan.id, {
+      id: plan.id,
+      label: planLabel(plan),
+      description: plan.description,
+    });
+  }
+  for (const plan of planCards?.values() ?? []) {
+    if (plan.active || planOptions.has(plan.id)) continue;
+    planOptions.set(plan.id, {
+      id: plan.id,
+      label: planLabel(plan),
+      description: plan.description,
+      closed: true,
+    });
+  }
+
   return (
     <Page>
       <ScreenHeader
@@ -428,6 +573,14 @@ export default async function HomePage() {
                 currencyCode: account.currency.code,
               }))}
               currencies={currencies}
+              debts={[...debtOptions.values()]}
+              plans={[...planOptions.values()]}
+              // Secciones que hoy no tienen nada que mostrar: el
+              // personalizador lo dice («Sin datos por ahora») en vez de
+              // dejar creer que el interruptor no funciona.
+              emptySections={DASHBOARD_SECTIONS.map(
+                (section) => section.key
+              ).filter((key) => sections[key] === undefined)}
             />
             {/* En escritorio la campana y el usuario viven en la barra
                 superior y la barra lateral. */}

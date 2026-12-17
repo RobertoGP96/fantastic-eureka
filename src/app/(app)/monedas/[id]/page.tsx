@@ -53,14 +53,17 @@ export default async function MonedaDetallePage({
     decimalPlaces: currency.decimalPlaces,
   };
 
+  // Lo que define a la moneda, en el orden en que se pregunta; «Oculta» al
+  // final porque es un estado, y antes no se decía en ningún sitio.
   const subtitle = [
-    `${currency.decimalPlaces} decimales`,
     currency.isBase ? "Moneda base" : null,
-    isDigital
-      ? "Digital (sin efectivo)"
-      : currency.denominations.length === 0
-        ? "Sin denominaciones"
-        : null,
+    isDigital ? "Digital, sin efectivo" : "Efectivo",
+    currency.decimalPlaces === 0
+      ? "Sin decimales"
+      : currency.decimalPlaces === 1
+        ? "1 decimal"
+        : `${currency.decimalPlaces} decimales`,
+    currency.active ? null : "Oculta",
   ]
     .filter(Boolean)
     .join(" · ");

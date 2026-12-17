@@ -72,3 +72,37 @@ describe("SegmentedLinks", () => {
     );
   });
 });
+
+// El control entero mide lo que un campo (44 px táctil, 36 px con ratón): la
+// opción pone 40/32 y la pista los 2 px de cada lado; en táctil el ::after
+// lleva la zona de toque hasta el borde de la pista.
+describe("densidad de Segmented", () => {
+  const options = [
+    { value: "a", label: "A" },
+    { value: "b", label: "B" },
+  ] as const;
+
+  it.each(["md", "sm"] as const)("%s declara alto táctil y compacto", (size) => {
+    render(
+      <Segmented
+        options={options}
+        value="a"
+        onValueChange={() => {}}
+        ariaLabel="Opción"
+        size={size}
+      />
+    );
+    const classes = (
+      screen.getByRole("button", { name: "A" }).getAttribute("class") ?? ""
+    ).split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "min-h-10",
+        "dense:min-h-8",
+        "after:-inset-y-0.5",
+        "dense:after:hidden",
+      ])
+    );
+    expect(classes).not.toContain("min-h-8");
+  });
+});

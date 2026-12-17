@@ -9,7 +9,37 @@ import { Card } from "@/components/ui/card";
 import { deleteAccount, updateAccount } from "@/app/actions/account-actions";
 import { openPanel } from "@/hooks/use-panel";
 import { runAction } from "@/lib/run-action";
+import { useRefresh } from "@/lib/use-refresh";
 import { useUI } from "@/lib/ui-store";
+import { cn } from "@/lib/utils";
+
+/**
+ * Archivar/activar es un cambio EN SITIO (ni navega ni cierra nada): el botón
+ * sigue deshabilitado hasta que llega la página refrescada (`useRefresh`), así
+ * un segundo toque no vuelve a alternar el estado sobre datos viejos. Lo
+ * comparten la tarjeta «Gestionar cuenta» y el aviso de cuenta archivada.
+ */
+function useArchiveToggle(accountId: string, name: string, archived: boolean) {
+  const { showToast } = useUI();
+  const { refreshing, refresh } = useRefresh();
+  const [saving, setSaving] = useState(false);
+
+  const toggle = async () => {
+    setSaving(true);
+    const result = await runAction(() =>
+      updateAccount({ id: accountId, name, archived: !archived })
+    );
+    if (result.success) {
+      showToast(archived ? "Cuenta activada" : "Cuenta archivada");
+      refresh();
+    } else {
+      showToast(result.error);
+    }
+    setSaving(false);
+  };
+
+  return { busy: saving || refreshing, toggle };
+}
 
 /**
  * Tarjeta «Gestionar cuenta» del detalle: editar (drawer `editPanel`),
@@ -37,22 +67,11 @@ export function AccountManage({
   const router = useRouter();
   const { showToast } = useUI();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  const toggleArchived = async () => {
-    setSaving(true);
-    const result = await runAction(() =>
-      updateAccount({ id: accountId, name, archived: !archived })
-    );
-    setSaving(false);
-    showToast(
-      result.success
-        ? archived
-          ? "Cuenta activada"
-          : "Cuenta archivada"
-        : result.error
-    );
-  };
+  const { busy: saving, toggle: toggleArchived } = useArchiveToggle(
+    accountId,
+    name,
+    archived
+  );
 
   const remove = async () => {
     const result = await runAction(() => deleteAccount(accountId));
@@ -119,6 +138,56 @@ export function AccountManage({
         }
         onConfirm={remove}
       />
+    </Card>
+  );
+}
+
+/**
+ * Aviso que encabeza el detalle de una cuenta archivada, con la única acción
+ * que le hace falta a mano: activarla. Los enlaces a /registrar y al arqueo
+ * se ocultan mientras siga archivada; esto explica por qué. (En móvil la
+ * tarjeta «Gestionar cuenta» queda al final de la página, tras el gráfico y
+ * los movimientos.)
+ */
+export function ArchivedAccountNotice({
+  accountId,
+  name,
+  className,
+}: {
+  accountId: string;
+  name: string;
+  className?: string;
+}) {
+  const { busy, toggle } = useArchiveToggle(accountId, name, true);
+  return (
+    // basis-48: si el botón no cabe junto al texto baja a su propia línea
+    // (a la derecha) en vez de estrujarlo.
+    <Card
+      className={cn("flex flex-wrap items-center gap-x-3 gap-y-2.5", className)}
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-9 flex-none items-center justify-center rounded-xl bg-subtle text-ink-soft"
+      >
+        <Archive className="size-[18px]" />
+      </span>
+      <div className="min-w-0 flex-1 basis-48">
+        <p className="text-sm font-medium text-heading">Cuenta archivada</p>
+        <p className="text-xs text-muted">
+          Conserva su historial, pero no aparece al registrar ni entre tus
+          cuentas activas.
+        </p>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        className="ml-auto flex-none"
+        disabled={busy}
+        onClick={() => void toggle()}
+      >
+        <ArchiveRestore className="size-3.5" />
+        Activar
+      </Button>
     </Card>
   );
 }

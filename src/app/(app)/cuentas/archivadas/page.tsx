@@ -19,10 +19,15 @@ export default async function CuentasArchivadasPage() {
     <Page>
       <ScreenHeader
         title="Cuentas archivadas"
-        // Sin archivadas, el vacío de abajo ya lo explica: no se repite.
+        // Una línea: la explicación (dos frases) va en el cuerpo. Sin
+        // archivadas, el vacío de abajo ya lo dice todo.
         subtitle={
           accounts.length > 0
-            ? "Las cuentas archivadas conservan su historial y no aparecen al registrar movimientos. Entra al detalle para activarlas de nuevo."
+            ? `${accounts.length} ${
+                accounts.length === 1
+                  ? "cuenta archivada"
+                  : "cuentas archivadas"
+              }`
             : undefined
         }
         backHref="/cuentas"
@@ -36,11 +41,17 @@ export default async function CuentasArchivadasPage() {
             description="Cuando archives una cuenta desde su detalle, aparecerá aquí con su historial intacto."
           />
         ) : (
-          <CardGrid>
-            {accounts.map((account) => (
-              <AccountCard key={account.id} account={account} />
-            ))}
-          </CardGrid>
+          <>
+            <p className="text-sm text-muted">
+              Conservan su historial y no aparecen al registrar movimientos.
+              Entra en una para activarla de nuevo.
+            </p>
+            <CardGrid>
+              {accounts.map((account) => (
+                <AccountCard key={account.id} account={account} />
+              ))}
+            </CardGrid>
+          </>
         )}
       </PageBody>
     </Page>

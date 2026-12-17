@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
-import { Eye } from "lucide-react";
+import { Eye, History } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
 import { SectionHeader } from "@/components/section-header";
 import { StatCard, StatGrid } from "@/components/stat-card";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import { TxList } from "@/components/tx-list";
 import { AccountActivityChart } from "@/components/account-activity-chart";
 import { prisma } from "@/lib/db";
@@ -15,19 +15,9 @@ import { fmtMinorParts } from "@/lib/format";
 import { toTxRow } from "@/lib/tx-rows";
 import { resolveShareToken } from "@/lib/shares";
 import { ACCOUNT_TYPE_LABELS, type AccountType } from "@/lib/domain";
+import { ShareExpiryCard } from "../share-expiry-card";
 
 export const dynamic = "force-dynamic";
-
-// «Válido hasta» en dos piezas: el día va como cifra de la tarjeta y la hora
-// como su unidad atenuada (así cabe en media pantalla de móvil).
-const EXPIRES_DAY_FMT = new Intl.DateTimeFormat("es", {
-  day: "numeric",
-  month: "short",
-});
-const EXPIRES_TIME_FMT = new Intl.DateTimeFormat("es", {
-  hour: "2-digit",
-  minute: "2-digit",
-});
 
 // Tope de movimientos listados en la vista compartida (el gráfico sí usa el
 // libro mayor completo, como en el detalle privado).
@@ -105,7 +95,10 @@ export default async function CuentaCompartidaPage({
       />
 
       <PageBody>
-        <StatGrid cols={2}>
+        {/* `stack`: en móvil cada tarjeta ocupa la fila entera. A media
+            pantalla (≈130 px útiles) un saldo de siete cifras a 28 px se
+            partía por la mitad. */}
+        <StatGrid cols={2} stack>
           <StatCard
             size="lg"
             label="Saldo actual"
@@ -113,10 +106,9 @@ export default async function CuentaCompartidaPage({
             unit={balance.code}
             tone={balanceMinor < 0 ? "danger" : "default"}
           />
-          <StatCard
-            label="Válido hasta"
-            value={EXPIRES_DAY_FMT.format(share.expiresAt)}
-            unit={EXPIRES_TIME_FMT.format(share.expiresAt)}
+          <ShareExpiryCard
+            expiresAt={share.expiresAt.toISOString()}
+            renderedAt={new Date().toISOString()}
           />
         </StatGrid>
 
@@ -135,14 +127,19 @@ export default async function CuentaCompartidaPage({
             title="Movimientos"
             action={
               transactions.length >= MAX_ROWS ? (
-                <span className="text-xs text-muted">últimos {MAX_ROWS}</span>
+                <span className="flex-none text-xs text-muted">
+                  Últimos {MAX_ROWS}
+                </span>
               ) : undefined
             }
           />
           {rows.length === 0 ? (
-            <Card className="py-6 text-center text-sm text-muted">
-              Sin movimientos todavía.
-            </Card>
+            <EmptyState
+              compact
+              icon={History}
+              title="Sin movimientos todavía"
+              description="Cuando la cuenta tenga actividad, la verás aquí."
+            />
           ) : (
             <TxList rows={rows} readOnly />
           )}

@@ -85,6 +85,8 @@ export async function deleteAccount(
     revalidatePath("/conteo");
     revalidatePath("/movimientos");
     revalidateDebtFormHosts();
+    // Borrar la cuenta borra sus abonos: el pendiente por contacto reaparece.
+    revalidatePath("/contactos");
   }
   return result;
 }

@@ -17,7 +17,30 @@ const CONTACTS = [
 describe("normalizeContactName", () => {
   it("quita acentos, mayúsculas y espacios sobrantes", () => {
     expect(normalizeContactName("  José   PÉREZ ")).toBe("jose perez");
-    expect(normalizeContactName("Ñico")).toBe("nico");
+    expect(normalizeContactName("JOSE PEREZ")).toBe("jose perez");
+  });
+
+  it("colapsa también tabuladores y saltos de línea", () => {
+    expect(normalizeContactName("José\t\nPérez")).toBe("jose perez");
+  });
+
+  it("un nombre en blanco queda vacío", () => {
+    expect(normalizeContactName("   ")).toBe("");
+    expect(normalizeContactName("")).toBe("");
+  });
+
+  it("iguala la forma compuesta y la descompuesta del mismo nombre", () => {
+    expect(normalizeContactName("Pérez".normalize("NFD"))).toBe(
+      normalizeContactName("Pérez".normalize("NFC"))
+    );
+  });
+
+  it("conserva la «ñ»: «Peña» y «Pena» son nombres distintos", () => {
+    expect(normalizeContactName("Ñico")).toBe("ñico");
+    expect(normalizeContactName("Peña")).toBe("peña");
+    expect(normalizeContactName("PEÑA")).toBe("peña");
+    expect(normalizeContactName("Peña".normalize("NFD"))).toBe("peña");
+    expect(normalizeContactName("Peña")).not.toBe(normalizeContactName("Pena"));
   });
 });
 
@@ -36,6 +59,12 @@ describe("isContactNameTaken", () => {
   it("un nombre vacío nunca está ocupado", () => {
     expect(isContactNameTaken(CONTACTS, "   ")).toBe(false);
   });
+
+  it("«Pena» no está ocupado porque exista «Peña»", () => {
+    const list = [{ id: "p1", name: "Peña" }];
+    expect(isContactNameTaken(list, "Pena")).toBe(false);
+    expect(isContactNameTaken(list, "PEÑA")).toBe(true);
+  });
 });
 
 describe("filterContacts", () => {
@@ -46,6 +75,16 @@ describe("filterContacts", () => {
   it("busca sin acentos ni mayúsculas", () => {
     expect(filterContacts(CONTACTS, "PEREZ").map((c) => c.id)).toEqual(["c1"]);
     expect(filterContacts(CONTACTS, "maria").map((c) => c.id)).toEqual(["c2"]);
+  });
+
+  it("la búsqueda es laxa con la «ñ»: «pena» encuentra a «Peña»", () => {
+    const list = [
+      { id: "p1", name: "Peña" },
+      { id: "p2", name: "Pena" },
+      { id: "p3", name: "Luis" },
+    ];
+    expect(filterContacts(list, "pena").map((c) => c.id)).toEqual(["p1", "p2"]);
+    expect(filterContacts(list, "PEÑA").map((c) => c.id)).toEqual(["p1", "p2"]);
   });
 
   it("exige todas las palabras", () => {
@@ -73,6 +112,19 @@ describe("filterContacts", () => {
 });
 
 describe("resolveContactInput", () => {
+  it("la «ñ» distingue: con solo «Peña», «Pena» es un contacto nuevo", () => {
+    const list = [{ id: "p1", name: "Peña" }];
+    expect(resolveContactInput("Pena", list)).toEqual({
+      kind: "new",
+      name: "Pena",
+    });
+    expect(resolveContactInput(" peña ", list)).toEqual({
+      kind: "existing",
+      id: "p1",
+      name: "Peña",
+    });
+  });
+
   it("vacío es ningún contacto", () => {
     expect(resolveContactInput("   ", CONTACTS)).toEqual({ kind: "none" });
   });

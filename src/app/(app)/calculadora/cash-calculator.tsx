@@ -3,16 +3,18 @@
 import { useMemo, useState } from "react";
 import { Eraser } from "lucide-react";
 import {
+  COUNT_LAYOUT,
+  CountSummary,
   DenominationCounter,
   type CounterDenomination,
 } from "@/components/denomination-counter";
 import { CountShareButton } from "@/components/count-share";
-import { StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/segmented";
 import { countedPieces, countedTotalMinor } from "@/lib/counting";
-import { fmtMinorParts } from "@/lib/format";
+import { fmtMinor } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export interface CalculatorCurrency {
   id: string;
@@ -59,33 +61,43 @@ export function CashCalculator({
     [currency, quantities]
   );
   const pieces = useMemo(() => countedPieces(quantities), [quantities]);
-  const total = fmtMinorParts(totalMinor, currency);
 
+  // Mismo esqueleto que el arqueo (COUNT_LAYOUT): total siempre a la vista y
+  // las acciones después de las denominaciones. La moneda decide qué se
+  // cuenta, así que su selector va antes y fuera del esqueleto (primero en
+  // el DOM, en móvil y en escritorio).
   return (
-    <div className="grid gap-5 @4xl/main:grid-cols-12">
-      {/* Primero en el DOM para que en móvil el total quede arriba; en
-          escritorio pasa a la derecha (order-2) y se queda fijo mientras se
-          recorre la lista de denominaciones. */}
-      <div className="flex min-w-0 flex-col gap-3 self-start @4xl/main:sticky @4xl/main:top-4 @4xl/main:order-2 @4xl/main:col-span-4">
-        {currencies.length > 1 && (
-          <Segmented
-            ariaLabel="Moneda"
-            className="self-start"
-            options={currencies.map((option) => ({
-              value: option.id,
-              label: option.code,
-            }))}
-            value={currency.id}
-            onValueChange={setCurrencyId}
-          />
-        )}
+    <>
+      {currencies.length > 1 && (
+        <Segmented
+          ariaLabel="Moneda"
+          className="self-start"
+          options={currencies.map((option) => ({
+            value: option.id,
+            label: option.code,
+          }))}
+          value={currency.id}
+          onValueChange={setCurrencyId}
+        />
+      )}
 
-        <StatCard
-          label="Total contado"
-          value={total.amount}
-          unit={total.code}
-          hint={pieces === 1 ? "1 pieza" : `${pieces} piezas`}
-        >
+      <div className={COUNT_LAYOUT.root}>
+        <Card padding="none" className={cn("overflow-hidden", COUNT_LAYOUT.list)}>
+          <DenominationCounter
+            denominations={currency.denominations}
+            quantities={quantities}
+            onQtyChange={setQty}
+            currency={currency}
+          />
+        </Card>
+
+        <div className={COUNT_LAYOUT.aside}>
+          <CountSummary total={fmtMinor(totalMinor, currency)}>
+            <span className="money text-xs text-muted">
+              {pieces === 1 ? "1 pieza" : `${pieces} piezas`}
+            </span>
+          </CountSummary>
+
           <div className="flex gap-2">
             <CountShareButton
               className="flex-1"
@@ -95,29 +107,16 @@ export function CashCalculator({
             />
             <Button
               variant="outline"
-              size="sm"
               className="flex-1"
               onClick={clear}
               disabled={pieces === 0}
             >
-              <Eraser className="size-3.5" />
+              <Eraser className="size-4" />
               Limpiar
             </Button>
           </div>
-        </StatCard>
+        </div>
       </div>
-
-      <Card
-        padding="none"
-        className="min-w-0 self-start overflow-hidden @4xl/main:col-span-8"
-      >
-        <DenominationCounter
-          denominations={currency.denominations}
-          quantities={quantities}
-          onQtyChange={setQty}
-          currency={currency}
-        />
-      </Card>
-    </div>
+    </>
   );
 }

@@ -7,6 +7,13 @@
 // una cuenta caen sus movimientos, arqueos y abonos; al borrar una deuda,
 // sus abonos y planes; al borrar un movimiento, su desglose y su abono.
 // Registrar la lápida SIEMPRE dentro de la transacción del borrado.
+//
+// El contacto es la excepción a «las mismas cascadas»: aquí la FK de sus
+// mensualidades es SET NULL y en Room es RESTRICT, y un SET NULL de la BD no
+// mueve `updatedAt` (el pull no lo entregaría). Por eso contact-service
+// reescribe las filas que lo referencian ANTES de borrarlo (planes a «sin
+// contacto» al eliminar; deudas y planes al destino al fusionar): viajan en
+// el mismo pull que la lápida y el móvil debe aplicarlas primero.
 
 import type { Prisma } from "@prisma/client";
 

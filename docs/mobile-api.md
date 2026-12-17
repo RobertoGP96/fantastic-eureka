@@ -92,15 +92,34 @@ cascadas** que en el servidor:
 - movimiento → su desglose y su abono. La cuota vinculada conserva su
   estado y solo pierde el vínculo;
 - grupo → las cuentas quedan sin grupo;
-- contacto → sus mensualidades sueltas quedan sin contacto (además llegan
-  por pull con `contactId: null`). Un contacto con deudas no se puede
-  borrar, así que su lápida nunca arrastra deudas.
+- contacto → no arrastra nada (ver abajo).
 
 **Orden al aplicar un pull:** primero `collections`, después `tombstones`.
-En una fusión de contactos (`contact.merge`) las deudas y mensualidades del
-contacto origen llegan en el MISMO pull ya apuntando al destino, junto a la
-lápida del origen: aplicada antes, la lápida se llevaría esas mensualidades
-a «sin contacto» por la cascada local.
+
+Un cliente que no conozca la colección de una lápida debe **ignorarla**. La
+app Android ya lo hace (`PullApplier.applyTombstone`).
+
+#### Lápida `contact`
+
+Un contacto solo se borra de dos formas: `contact.delete`, que el servidor
+rechaza mientras tenga deudas, o `contact.merge`, que antes pasa sus deudas y
+mensualidades a otro contacto. En los dos casos el servidor **reescribe
+primero** las filas que lo referencian, en la misma transacción que la
+lápida:
+
+- al eliminar, sus mensualidades quedan con `contactId: null`;
+- al fusionar, sus deudas y mensualidades pasan al `contactId` del destino.
+
+Esas filas llegan con `updatedAt` nuevo en el **mismo pull** que la lápida.
+El cliente debe aplicar antes las filas (contactos → deudas → planes) y
+después las lápidas, que es el orden que ya sigue la app. Importa porque en
+Room `debts.contactId` y `payment_plans.contactId` son FK `RESTRICT` (en el
+servidor la del plan es `SET NULL`): borrar el contacto local con un plan
+todavía apuntándole haría fallar la transacción del pull.
+
+Una versión instalada que aún no trate `contact` conserva el contacto
+borrado hasta un `resync`. Si mientras tanto crea offline una deuda o una
+mensualidad para él, el push la rechaza con "Contacto no válido".
 
 ## Push — `POST /sync/push`
 
@@ -210,9 +229,80 @@ payload es **el id como cadena**, no un objeto.
 `nextInstallmentId` solo se usa si la siguiente cuota es nueva. Si ya
 existía, conserva su id.
 
+### Preferencias de Inicio
+
+`dashboard.savePrefs` recibe el objeto entero (`sections`, `widgets`,
+`accountIds`) y **reemplaza** lo guardado. Es el mismo JSON que el pull
+entrega serializado en `user.dashboardPrefs`. La fuente de verdad de tipos,
+valores y defaults es `src/lib/dashboard-prefs.ts`.
+
+Cada gadget de `widgets` (máximo 12) lleva `id`, `type`, `size` opcional
+(`sm` | `md` | `lg`) y las claves de configuración de su tipo:
+
+| `type` | Claves de configuración |
+|---|---|
+| `accountCard` | `accountId` (obligatoria), `showMovements`, `showDenominations` |
+| `currencyTotals` | — |
+| `ratePair` | `fromCurrencyId`, `toCurrencyId` (obligatorias y distintas) |
+| `incomeCard` | `accountId` (sin ella, todas las cuentas), `variant`, `metric`, `defaultPeriod`, `title`, `showTabs`, `showDelta`, `showIncome`, `showExpense`, `showNet` |
+| `activityMap` | — |
+| `debtsSummary` | `debtDirection`: `all` \| `receivable` \| `payable` (por defecto `all`); `rows`: `0` \| `3` \| `5` (por defecto `3`; `0` = solo totales) |
+| `debtCard` | `debtId` (obligatoria) |
+| `plansSummary` | `planKind`: `all` \| `pay` \| `collect` (por defecto `all`); `rows`: `0` \| `3` \| `5` (por defecto `3`) |
+| `planCard` | `planId` (obligatoria) |
+
+- `rows` es un **número**, no una cadena. Un valor que no sea 0, 3 o 5 se
+  guarda como 3; un `debtDirection` o `planKind` desconocido, como `all`.
+- Un gadget sin su clave obligatoria, o cuyo `accountId`, moneda, `debtId` o
+  `planId` no es del usuario (o ya no existe), se **descarta en silencio**:
+  la operación responde bien y el gadget no queda guardado. Una deuda saldada
+  o una mensualidad finalizada sí se conservan.
+- Las claves que el esquema no conoce se eliminan al validar, y un `type`
+  desconocido descarta el gadget. Por eso **un cliente que no conozca un tipo
+  no debe reenviar su propia copia de `widgets`**: borraría los gadgets que
+  el usuario añadió desde la web. Si no entiende alguno, debe conservarlo tal
+  cual llegó en el pull y devolverlo intacto.
+
 **Fuera del push, a propósito:** compartir una cuenta y cambiar la
 contraseña. Necesitan respuesta del servidor en el momento y no tiene
 sentido encolarlas offline. Tendrán endpoints directos.
+
+### Contactos
+
+Un contacto nace con `contact.create` o dentro de `debt.create` /
+`plan.create`. Estas dos aceptan el contacto de dos maneras: `contactId` (uno
+que ya existe; si no es del usuario, "Contacto no válido") o `contactName`
+(por nombre; si vienen los dos manda `contactId`). En `debt.create` el
+contacto es obligatorio; en `plan.create`, opcional.
+
+- **Nombre repetido.** La base no impone nombres únicos. El servidor compara
+  el nombre sin mayúsculas, acentos ni espacios de más, pero **conservando la
+  «ñ»** («Peña» y «Pena» son dos contactos). Cuando la operación llega **sin
+  id de contacto** (el caso de la web), rechaza un `contact.create` repetido
+  con "Ya existe un contacto con ese nombre", y en `debt.create` /
+  `plan.create` con `contactName` reutiliza el contacto que ya se llama así.
+  **Nada de eso se aplica cuando trae el id del contacto** (`ids.id` en
+  `contact.create`, `ids.contactId` en las otras dos): el servidor crea la
+  fila con ese id aunque el nombre exista. La app debe mandar siempre ese id
+  para reencontrar en el pull el contacto que ya guardó en local. Los
+  duplicados se arreglan con `contact.merge`.
+- `contact.create` devuelve `data: { id, name }`. Límites: nombre 60
+  caracteres, teléfono 30, nota 200.
+- `contact.update` es **parcial**: `name` es obligatorio; un `phone` o un
+  `note` **ausente** no se toca, y `""` o `null` lo deja sin dato. Cambiar el
+  nombre al de otro contacto se rechaza con "Ya existe un contacto con ese
+  nombre" (corregir solo mayúsculas o acentos del propio nombre siempre se
+  admite).
+- `contact.delete` (payload: el id a secas) se rechaza si el contacto tiene
+  alguna deuda, abierta o cerrada: "Tiene N deuda(s) registrada(s);
+  elimínalas o fusiona el contacto con otro". Sus mensualidades no se
+  borran: quedan sin contacto.
+- `contact.merge` recibe `{ sourceId, targetId }` (iguales: "Elige dos
+  contactos distintos"). Las deudas y mensualidades del origen pasan al
+  destino; el destino conserva su teléfono (hereda el del origen solo si no
+  tenía) y las dos notas se juntan (la del destino primero, máximo 200
+  caracteres); el origen se borra y deja su lápida. Devuelve
+  `data: { id, sourceId, movedDebts, movedPlans }`, con `id` = el destino.
 
 ## Garantías del push
 

@@ -37,8 +37,9 @@ export default async function CalculadoraPage() {
     <Page>
       <ScreenHeader
         title="Calculadora de efectivo"
-        subtitle="Cuenta billetes y monedas sin elegir cuenta; no se guarda nada."
-        backHref="/"
+        subtitle="Cuenta efectivo sin guardar nada"
+        // Como /conteo: se abre desde «Más» (pestaña activa) y vuelve ahí.
+        backHref="/mas"
       />
       <PageBody>
         {options.length === 0 ? (

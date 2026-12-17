@@ -5,7 +5,9 @@
  * partir emojis ni letras compuestas.
  */
 export function initials(name: string, fallback = "?"): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  // NFC: un nombre que llega descompuesto («A» + acento combinante) perdería
+  // el acento al quedarse solo con su primer punto de código.
+  const parts = name.normalize("NFC").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return fallback;
 
   const first = [...parts[0]];

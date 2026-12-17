@@ -12,10 +12,16 @@ import {
   type ActivityDelta,
   type ActivityGranularity,
 } from "@/lib/account-activity";
-import { fmtMinor, fmtSignedMinor, type DisplayCurrency } from "@/lib/format";
+import {
+  fmtMinor,
+  fmtMinorParts,
+  fmtSignedMinor,
+  type DisplayCurrency,
+} from "@/lib/format";
 import { pow10 } from "@/lib/money";
-import { Card } from "@/components/ui/card";
+import { Card, CardTitle } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/segmented";
+import { cn } from "@/lib/utils";
 
 // Gráfico de barras SVG puro (sin librería de charts) para la actividad de una
 // cuenta: barras espejadas por período — entradas hacia arriba en el color de
@@ -33,6 +39,8 @@ interface AccountActivityChartProps {
 
 const HEIGHT = 240;
 const MARGIN = { top: 14, right: 10, bottom: 24, left: 10 };
+// Tamaño de las etiquetas del SVG: 11 px es el suelo de la escala tipográfica.
+const LABEL_SIZE = "11";
 
 const PERIODS = [
   { key: "7d", label: "7 días", granularity: "day", months: null, days: 6 },
@@ -233,7 +241,7 @@ export function AccountActivityChart({
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <h2 className="text-sm font-semibold text-heading">Actividad</h2>
+        <CardTitle>Actividad</CardTitle>
         <Segmented
           size="sm"
           ariaLabel="Período"
@@ -275,7 +283,7 @@ export function AccountActivityChart({
                 <text
                   x={MARGIN.left}
                   y={geometry.baseY - tick * geometry.scale - 3}
-                  fontSize="10"
+                  fontSize={LABEL_SIZE}
                   fill="var(--color-muted)"
                   className="money"
                 >
@@ -284,7 +292,7 @@ export function AccountActivityChart({
                 <text
                   x={MARGIN.left}
                   y={geometry.baseY + tick * geometry.scale - 3}
-                  fontSize="10"
+                  fontSize={LABEL_SIZE}
                   fill="var(--color-muted)"
                   className="money"
                 >
@@ -335,7 +343,7 @@ export function AccountActivityChart({
                   x={bar.centerX}
                   y={HEIGHT - 7}
                   textAnchor="middle"
-                  fontSize="10"
+                  fontSize={LABEL_SIZE}
                   fill="var(--color-muted)"
                 >
                   {bucketTick(view.buckets[i].startT, view.granularity)}
@@ -349,7 +357,7 @@ export function AccountActivityChart({
                 x={width / 2}
                 y={geometry.baseY - 12}
                 textAnchor="middle"
-                fontSize="11"
+                fontSize={LABEL_SIZE}
                 fill="var(--color-muted)"
               >
                 Sin operaciones en este período
@@ -391,39 +399,84 @@ export function AccountActivityChart({
 
       {/* Totales del período (hacen también de leyenda de color) */}
       <div className="mt-3 grid grid-cols-3 gap-2 border-t border-line-2 pt-3">
-        <div>
-          <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
-            <span className="size-2 flex-none rounded-full bg-chart-1" />
-            Entradas
-          </div>
-          <div className="money mt-0.5 text-sm font-semibold text-heading">
-            {view ? fmtSignedMinor(view.totalIn, currency) : " "}
-          </div>
-        </div>
-        <div>
-          <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
-            <span className="size-2 flex-none rounded-full bg-danger-soft" />
-            Salidas
-          </div>
-          <div className="money mt-0.5 text-sm font-semibold text-heading">
-            {view ? fmtMinor(-view.totalOut, currency) : " "}
-          </div>
-        </div>
-        <div>
-          <div className="text-[11px] font-medium text-muted">Neto</div>
-          <div
-            className={`money mt-0.5 text-sm font-semibold ${
-              view && view.totalIn - view.totalOut < 0
-                ? "text-danger"
-                : "text-heading"
-            }`}
-          >
-            {view
-              ? fmtSignedMinor(view.totalIn - view.totalOut, currency)
-              : " "}
-          </div>
-        </div>
+        <PeriodTotal
+          label="Entradas"
+          dot="bg-chart-1"
+          minor={view ? view.totalIn : null}
+          signed
+          currency={currency}
+        />
+        <PeriodTotal
+          label="Salidas"
+          dot="bg-danger-soft"
+          minor={view ? -view.totalOut : null}
+          currency={currency}
+        />
+        <PeriodTotal
+          label="Neto"
+          minor={view ? view.totalIn - view.totalOut : null}
+          signed
+          negativeInDanger
+          currency={currency}
+        />
       </div>
     </Card>
+  );
+}
+
+/**
+ * Un total de la leyenda. Cifra y unidad son dos piezas: en un móvil cada
+ * columna mide ~95 px y «+125 000 CUP» se partía por cualquier espacio (el
+ * separador de miles es uno). La cifra no se parte nunca; si no cabe con su
+ * unidad, baja solo la unidad. Entre ambas va un espacio REAL (el hueco de
+ * flex no es texto: «+125 000CUP» al leer o copiar).
+ */
+function PeriodTotal({
+  label,
+  dot,
+  minor,
+  signed = false,
+  negativeInDanger = false,
+  currency,
+}: {
+  label: string;
+  /** Clase del punto de color que hace de leyenda de la serie. */
+  dot?: string;
+  /** null mientras «ahora» no está fijado (antes de montar). */
+  minor: number | null;
+  /** «+» explícito en positivos. */
+  signed?: boolean;
+  negativeInDanger?: boolean;
+  currency: DisplayCurrency;
+}) {
+  const parts = minor === null ? null : fmtMinorParts(minor, currency);
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
+        {dot && <span className={cn("size-2 flex-none rounded-full", dot)} />}
+        {label}
+      </div>
+      {/* min-h-5: reserva la línea de la cifra antes de montar. */}
+      <div
+        className={cn(
+          "money mt-0.5 flex min-h-5 flex-wrap items-baseline gap-x-1 text-sm font-semibold",
+          negativeInDanger && minor !== null && minor < 0
+            ? "text-danger"
+            : "text-heading"
+        )}
+      >
+        {parts && (
+          <>
+            <span className="whitespace-nowrap">
+              {signed && minor !== null && minor > 0 ? "+" : ""}
+              {parts.amount}
+            </span>{" "}
+            <span className="text-[11px] font-medium text-muted">
+              {parts.code}
+            </span>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

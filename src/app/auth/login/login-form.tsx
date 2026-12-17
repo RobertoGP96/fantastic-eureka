@@ -3,11 +3,18 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { loginUser } from "@/app/actions/auth-actions";
+import { runAction } from "@/lib/run-action";
 
-export function LoginForm() {
+export function LoginForm({
+  registrationOpen = true,
+}: {
+  /** Con el registro cerrado no se ofrece un enlace que no lleva a nada. */
+  registrationOpen?: boolean;
+}) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -17,8 +24,9 @@ export function LoginForm() {
   const submit = async () => {
     setSaving(true);
     setError(null);
-    const result = await loginUser({ email, password });
+    const result = await runAction(() => loginUser({ email, password }));
     if (result.success) {
+      // `saving` sigue en true mientras navega a Inicio.
       router.push("/");
       router.refresh();
     } else {
@@ -63,11 +71,7 @@ export function LoginForm() {
         />
       </label>
 
-      {error && (
-        <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-          {error}
-        </div>
-      )}
+      <FormError>{error}</FormError>
 
       <Button
         type="submit"
@@ -78,15 +82,17 @@ export function LoginForm() {
         {saving ? "Entrando…" : "Entrar"}
       </Button>
 
-      <p className="text-center text-sm text-muted">
-        ¿No tienes cuenta?{" "}
-        <Link
-          href="/auth/registro"
-          className="font-semibold text-brand-ink transition-colors hover:text-brand-mid"
-        >
-          Regístrate
-        </Link>
-      </p>
+      {registrationOpen && (
+        <p className="text-center text-sm text-muted">
+          ¿No tienes cuenta?{" "}
+          <Link
+            href="/auth/registro"
+            className="font-semibold text-brand-ink transition-colors hover:text-brand-mid"
+          >
+            Regístrate
+          </Link>
+        </p>
+      )}
     </form>
   );
 }

@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 interface EmptyStateProps {
   icon: LucideIcon;
@@ -15,11 +16,20 @@ interface EmptyStateProps {
    * Tiene prioridad sobre `ctaLabel`/`ctaHref`.
    */
   cta?: ReactNode;
+  /**
+   * Vacío dentro de una sección o de un gadget (una lista sin filas bajo su
+   * encabezado): mismos elementos con menos aire. Sin `compact` es el vacío
+   * de página.
+   */
+  compact?: boolean;
+  className?: string;
 }
 
 // Vacío de página o de sección. El título es un <p>, NO un encabezado: los
 // tests buscan encabezados por subcadena («Cuentas») y «Sin cuentas todavía»
 // colisionaría.
+// Sin animación de entrada propia: siempre va dentro de <PageBody>, que ya
+// trae la suya, y las dos se sumaban (doble desplazamiento y opacidad).
 export function EmptyState({
   icon: Icon,
   iconColor = "text-brand-ink",
@@ -28,15 +38,34 @@ export function EmptyState({
   ctaLabel,
   ctaHref,
   cta,
+  compact = false,
+  className,
 }: EmptyStateProps) {
   return (
-    <div className="anim-fade-up flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line bg-card px-6 py-10 text-center">
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-card text-center",
+        compact ? "gap-2 px-4 py-6" : "gap-3 px-6 py-10",
+        className
+      )}
+    >
       <div
-        className={`flex h-12 w-12 items-center justify-center rounded-xl bg-chip ${iconColor}`}
+        className={cn(
+          "flex flex-none items-center justify-center rounded-xl bg-chip",
+          compact ? "size-9" : "size-12",
+          iconColor
+        )}
       >
-        <Icon className="h-6 w-6" />
+        <Icon className={compact ? "size-[18px]" : "size-6"} />
       </div>
-      <p className="text-base font-semibold text-heading">{title}</p>
+      <p
+        className={cn(
+          "font-semibold text-heading",
+          compact ? "text-sm" : "text-base"
+        )}
+      >
+        {title}
+      </p>
       <p className="max-w-sm text-sm text-muted">{description}</p>
       {cta ? (
         <div className="mt-1">{cta}</div>
@@ -45,7 +74,10 @@ export function EmptyState({
         ctaHref && (
           <Link
             href={ctaHref}
-            className={buttonVariants({ className: "mt-1" })}
+            className={buttonVariants({
+              size: compact ? "sm" : "default",
+              className: "mt-1",
+            })}
           >
             {ctaLabel}
           </Link>

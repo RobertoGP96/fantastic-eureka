@@ -21,6 +21,7 @@ import {
   type ActionResult,
 } from "@/lib/schemas";
 import { recordTombstone } from "@/lib/sync/tombstones";
+import { contactIdForName } from "./contact-service";
 import {
   clientIdOrUndefined,
   inTx,
@@ -34,6 +35,8 @@ import {
  *  · `id`            → el PaymentPlan.
  *  · `installmentId` → su primera Installment.
  *  · `contactId`     → el Contact NUEVO (solo si se crea por `contactName`).
+ *                      Con él nunca se reutiliza un contacto del mismo
+ *                      nombre: el teléfono espera reencontrar ESE id.
  */
 export interface CreatePlanOptions extends CreateOptions {
   installmentId?: string;
@@ -102,20 +105,19 @@ export async function createPlan(
     }
 
     const plan = await inTx(db, async (tx) => {
-      // Contacto nuevo por nombre: se crea DENTRO de la transacción (como en
-      // createDebt) para no dejar un contacto huérfano si el plan falla.
+      // Contacto por nombre: se resuelve DENTRO de la transacción (como en
+      // createDebt) para no dejar un contacto huérfano si el plan falla. En
+      // la web se reutiliza el que ya se llama así; con id de cliente (móvil)
+      // se crea siempre. Ver contactIdForName.
       const contactId =
         parsed.data.contactId ??
         (parsed.data.contactName
-          ? (
-              await tx.contact.create({
-                data: {
-                  id: clientIdOrUndefined(options.contactId),
-                  name: parsed.data.contactName,
-                  userId,
-                },
-              })
-            ).id
+          ? await contactIdForName(
+              tx,
+              userId,
+              parsed.data.contactName,
+              options.contactId
+            )
           : undefined);
 
       return tx.paymentPlan.create({

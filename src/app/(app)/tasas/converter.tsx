@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowLeftRight } from "lucide-react";
+import { Field } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -68,14 +69,17 @@ export function Converter({
 
   return (
     <div className="flex flex-col gap-3">
-      <Input
-        value={amount}
-        onChange={(e) => setAmount(e.target.value)}
-        inputMode="decimal"
-        placeholder="0"
-        aria-label="Monto a convertir"
-        className="money"
-      />
+      {/* Rótulo visible: con solo el «0» de ejemplo, al escribir no quedaba
+          nada que dijera qué es el campo. */}
+      <Field label="Monto">
+        <Input
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          inputMode="decimal"
+          placeholder="0"
+          className="money"
+        />
+      </Field>
       <div className="flex items-center gap-2">
         <Select value={fromId} onValueChange={setFromId}>
           <SelectTrigger
@@ -93,11 +97,12 @@ export function Converter({
             ))}
           </SelectContent>
         </Select>
-        {/* Misma altura que los selectores: 44 px táctil, 36 px escritorio. */}
+        {/* El botón de icono mide lo que los selectores: 44 px táctil, 36 px
+            escritorio. */}
         <Button
           variant="outline"
           size="icon"
-          className="size-11 flex-none dense:size-9"
+          className="flex-none"
           onClick={() => {
             setFromId(toId);
             setToId(fromId);

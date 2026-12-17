@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import { createCashAccount, saldoActual } from "./helpers";
 
 // Flujo 3: arqueo de caja en /conteo/[id]. Se llenan las denominaciones hasta

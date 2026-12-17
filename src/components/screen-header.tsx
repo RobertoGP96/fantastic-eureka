@@ -40,7 +40,7 @@ export function ScreenHeader({
           <Link
             href={backHref}
             aria-label="Volver"
-            className="-ml-2.5 flex size-11 flex-none items-center justify-center rounded-xl text-ink-soft transition-colors hover:bg-subtle hover:text-heading md:hidden"
+            className="-ml-2.5 flex size-11 flex-none items-center justify-center rounded-xl text-ink-soft transition-colors hover:bg-subtle hover:text-heading focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:hidden"
           >
             <ArrowLeft className="size-5" />
           </Link>
@@ -57,7 +57,11 @@ export function ScreenHeader({
           )}
         </div>
         {actions && (
-          <div className="flex flex-none items-center gap-2">{actions}</div>
+          // ml-auto: al bajar a su propia línea siguen pegadas a la derecha,
+          // donde están cuando caben junto al título.
+          <div className="ml-auto flex flex-none items-center gap-2">
+            {actions}
+          </div>
         )}
       </div>
       {children && <div className="mt-3">{children}</div>}

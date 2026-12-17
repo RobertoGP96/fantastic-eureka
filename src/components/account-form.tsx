@@ -25,6 +25,7 @@ import {
   ACCOUNT_TYPE_LABELS,
   isCashLikeType,
   isDigitalCurrencyKind,
+  type AccountType,
 } from "@/lib/domain";
 import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
@@ -47,6 +48,20 @@ const TYPE_OPTIONS = ACCOUNT_TYPES.map((accountType) => ({
   value: accountType as string,
   label: ACCOUNT_TYPE_LABELS[accountType],
 }));
+
+// Qué implica cada tipo. Se explica al elegirlo porque después NO se puede
+// cambiar («Editar cuenta» solo toca nombre, icono y grupo) y una caja por
+// denominaciones obliga a desglosar cada movimiento.
+// OJO: ningún texto nuevo de este formulario puede ir en un <label> ni
+// contener «nombre» en un rótulo: el E2E localiza ese campo por subcadena.
+const TYPE_HELP: Record<AccountType, string> = {
+  CASH: "Efectivo que guardas o llevas contigo; puedes cuadrarlo con un arqueo cuando quieras.",
+  CASH_BOX:
+    "Caja que se lleva por billetes y monedas: cada movimiento pedirá su desglose de denominaciones.",
+  BANK: "Cuenta bancaria: su saldo se lleva con los movimientos, sin arqueos.",
+  DIGITAL:
+    "Saldo sin efectivo (tarjeta, monedero, MLC): sin arqueos ni denominaciones.",
+};
 
 /** Alta de cuenta (vive en el drawer «nueva-cuenta» de /cuentas). */
 export function AccountForm({
@@ -150,13 +165,10 @@ export function AccountForm({
             value={type}
             onValueChange={pickType}
           />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium text-ink-soft">
-            Icono (opcional; si no eliges, se usa el del tipo)
-          </span>
-          <IconPicker value={icon} onChange={setIcon} />
+          <p className="text-xs text-muted">
+            {TYPE_HELP[type as AccountType]} El tipo no se puede cambiar
+            después.
+          </p>
         </div>
 
         {/* El rótulo del label es SOLO «Moneda»: el test E2E abre el selector
@@ -209,6 +221,18 @@ export function AccountForm({
             placeholder="0"
           />
         </Field>
+
+        {/* Lo opcional y decorativo va tras los campos que definen la cuenta
+            (antes la rejilla de 24 iconos los empujaba drawer abajo). */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-ink-soft">
+            Icono (opcional)
+          </span>
+          <IconPicker value={icon} onChange={setIcon} />
+          <span className="text-xs text-muted">
+            Si no eliges ninguno, se usa el del tipo de cuenta.
+          </span>
+        </div>
 
         <FormError>{error}</FormError>
       </FormDrawerBody>

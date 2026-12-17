@@ -20,13 +20,20 @@ const TRACK: Record<SegmentedLayout, string> = {
   grid: "grid w-full grid-cols-2 gap-0.5 rounded-lg bg-subtle p-0.5",
 };
 
+// El control entero (opción + 2 px de pista por lado) mide lo que un campo:
+// 44 px en táctil y 36 px con ratón (`dense:`). En táctil los dos tamaños
+// comparten alto y solo cambian el texto y el aire lateral.
 const ITEM_SIZE: Record<SegmentedSize, string> = {
   md: "min-h-10 px-3 text-sm dense:min-h-8 dense:text-xs",
-  sm: "min-h-8 px-2.5 text-xs",
+  sm: "min-h-10 px-2.5 text-xs dense:min-h-8",
 };
 
+// El ::after alarga la zona de toque de cada opción sobre el relleno vertical
+// de la pista (2 px por lado): en táctil se acierta en los 44 px completos.
+// No pasa del borde interior de la pista, así que `overflow-x-auto` no lo
+// recorta ni saca barra de scroll.
 const ITEM_BASE =
-  "inline-flex items-center justify-center rounded-md text-center font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+  "relative inline-flex items-center justify-center rounded-md text-center font-medium transition-colors after:absolute after:inset-x-0 after:-inset-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dense:after:hidden";
 
 function itemClass(
   active: boolean,

@@ -89,7 +89,9 @@ export function StatCard({
   const hasDelta = delta !== null && delta !== undefined;
   const rootClass = cn(
     "grid grid-cols-[minmax(0,1fr)_auto] content-start gap-x-2 rounded-2xl border border-line bg-card p-4",
-    href && "transition-colors hover:border-brand-soft",
+    // Enlace: mismo realce y anillo de foco que <Card interactive>.
+    href &&
+      "transition-colors hover:border-brand-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none",
     className
   );
 

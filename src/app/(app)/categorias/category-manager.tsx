@@ -30,6 +30,7 @@ import {
 import { usePanel } from "@/hooks/use-panel";
 import { type CategoryKind } from "@/lib/domain";
 import { runAction } from "@/lib/run-action";
+import { useRefresh } from "@/lib/use-refresh";
 import { useUI } from "@/lib/ui-store";
 import { KIND_PARAM, NEW_CATEGORY_PANEL } from "./panels";
 
@@ -45,7 +46,7 @@ export interface CategoryItem {
  * Columna con las categorías de UN tipo (gastos o ingresos): una tarjeta con
  * filas divididas. Crear se hace en el drawer de la página
  * (`NewCategoryDrawer`); renombrar y eliminar, en drawers propios de la
- * columna. Ocultar/activar es de un toque, en el ⋮.
+ * columna. Ocultar/mostrar es de un toque, en el ⋮.
  */
 export function CategoryManager({
   kind,
@@ -66,12 +67,27 @@ export function CategoryManager({
   const [deleting, setDeleting] = useState<CategoryItem | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  // Cambio de visibilidad en vuelo y, tras el éxito, el refresco de la
+  // página (`refreshing`, ver useRefresh): mientras dure alguno de los dos,
+  // ningún ⋮ se abre. La action es un toggle de verdad, así que un segundo
+  // toque sobre la fila que aún dice «Ocultar» lo deshacía. Antes el
+  // bloqueo se soltaba al volver la action, cuando la página refrescada
+  // podía seguir en camino.
+  const [toggling, setToggling] = useState(false);
+  const { refreshing, refresh } = useRefresh();
+  const toggleBusy = toggling || refreshing;
+
   const toggle = async (id: string) => {
+    if (toggleBusy) return;
+    setToggling(true);
     const result = await runAction(() => toggleCategory(id));
+    // En la misma tanda: el bloqueo pasa de `toggling` a `refreshing`.
+    if (result.success) refresh();
+    setToggling(false);
     showToast(
       result.success
         ? result.data.active
-          ? "Categoría activada"
+          ? "Categoría visible"
           : "Categoría oculta"
         : result.error
     );
@@ -149,6 +165,7 @@ export function CategoryManager({
                   variant="ghost"
                   className="flex-none"
                   aria-label={`Opciones de ${category.name}`}
+                  disabled={toggleBusy}
                 >
                   <EllipsisVertical />
                 </Button>
@@ -165,7 +182,7 @@ export function CategoryManager({
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => void toggle(category.id)}>
                   {category.active ? <EyeOff /> : <Eye />}
-                  {category.active ? "Ocultar" : "Activar"}
+                  {category.active ? "Ocultar" : "Mostrar"}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   variant="destructive"

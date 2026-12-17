@@ -20,9 +20,17 @@ interface CardProps extends React.ComponentProps<"div"> {
   padding?: CardPadding;
   /** Borde discontinuo: marcadores de posición y vacíos. */
   dashed?: boolean;
-  /** Realce del borde al pasar el ratón (tarjetas que son enlaces). */
+  /**
+   * Tarjeta que es un enlace o botón (con asChild): realce del borde al pasar
+   * el ratón y anillo de foco con teclado.
+   */
   interactive?: boolean;
 }
+
+// Mismo anillo que botones y campos; el offset va en el color del lienzo,
+// que es donde viven las tarjetas.
+const INTERACTIVE =
+  "transition-colors hover:border-brand-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 function Card({
   className,
@@ -40,7 +48,7 @@ function Card({
         "rounded-2xl border border-line bg-card text-card-foreground",
         PADDING[padding],
         dashed && "border-dashed",
-        interactive && "transition-colors hover:border-brand-soft",
+        interactive && INTERACTIVE,
         className
       )}
       {...props}

@@ -14,12 +14,14 @@ type SelectTriggerVariant = "chip" | "form";
 const TRIGGER_BASE =
   "flex items-center justify-between gap-1.5 whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50";
 
-// chip: filtro compacto en barras de herramientas. form: campo de formulario,
-// misma altura y borde que <Input> (el ancho lo pone quien lo usa: w-full,
+// chip: filtro compacto en barras de herramientas (44 px en táctil, 32 px con
+// ratón). form: campo de formulario, misma altura, borde Y tamaño de texto que
+// <Input> — 16 px en táctil, 14 px con ratón — para que un select y un campo
+// contiguos no se vean distintos (el ancho lo pone quien lo usa: w-full,
 // flex-1…). Antes cada formulario repetía estas clases a mano.
 const TRIGGER_VARIANTS: Record<SelectTriggerVariant, string> = {
-  chip: "min-h-8 rounded-lg border border-line bg-card py-1.5 pr-2 pl-3 text-xs font-medium text-ink-soft hover:bg-subtle",
-  form: "h-11 rounded-xl border border-input bg-card px-3.5 text-sm text-ink dense:h-9",
+  chip: "min-h-11 rounded-lg border border-line bg-card py-1.5 pr-2 pl-3 text-xs font-medium text-ink-soft hover:bg-subtle dense:min-h-8",
+  form: "h-11 rounded-xl border border-input bg-card px-3.5 text-base text-ink dense:h-9 dense:text-sm",
 };
 
 function SelectTrigger({

@@ -1,21 +1,32 @@
 import Link from "next/link";
-import { ArrowDownLeft, ArrowUpRight, CalendarClock } from "lucide-react";
+import { DueBadge } from "@/components/due-badge";
 import { EntityAvatar } from "@/components/entity-avatar";
 import { ProgressBar } from "@/components/progress-bar";
 import { Badge } from "@/components/ui/badge";
-import { daysUntil, dueLabel } from "@/lib/dates";
+import { TILE_TONE, debtIcon, debtTone } from "@/lib/commitment-tones";
 import type { DebtCardData } from "@/lib/debt-cards";
-import { DEBT_STATUS_LABELS, type DebtStatus } from "@/lib/domain";
+import { abonadoLabel } from "@/lib/debts-core";
+import {
+  DEBT_DIRECTION_LABELS,
+  DEBT_STATUS_LABELS,
+  type DebtDirection,
+  type DebtStatus,
+} from "@/lib/domain";
 import { fmtMinor } from "@/lib/format";
-import { dueTone } from "@/lib/plans-core";
 import { cn } from "@/lib/utils";
 
 // Filas de deuda. NO traen marco: van dentro de UNA tarjeta de lista
 // (`<Card padding="none" className="divide-y divide-line-2 overflow-hidden">`).
 // Las pintan /deudas y la ficha de un contacto.
 
+// Color: el mapa único de `commitment-tones` (ok = me deben, brand = debo,
+// neutral = cerrada). El ámbar NO marca dirección — antes «debo» salía ámbar
+// aquí y verde-azul en /mensualidades — y, como los dos tintes se parecen a
+// 36 px, la dirección va siempre también en texto.
+
 // Anillo hacia dentro: la tarjeta de la lista recorta lo que sobresale.
-const ROW_LINK =
+// Exportada: las filas-enlace del detalle de una deuda (abonos) son iguales.
+export const ROW_LINK =
   "transition-colors hover:bg-subtle/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset";
 
 /**
@@ -40,8 +51,8 @@ export function DebtCard({
   stacked?: boolean;
 }) {
   const receivable = debt.direction === "RECEIVABLE";
-  const days = debt.nextDueAt ? daysUntil(debt.nextDueAt) : null;
-  const DirectionIcon = receivable ? ArrowDownLeft : ArrowUpRight;
+  const tone = debtTone(debt.direction, debt.status);
+  const DirectionIcon = debtIcon(debt.direction);
 
   return (
     <Link
@@ -59,16 +70,13 @@ export function DebtCard({
             aria-hidden="true"
             className={cn(
               "flex size-9 flex-none items-center justify-center rounded-xl",
-              receivable ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn"
+              TILE_TONE[tone]
             )}
           >
             <DirectionIcon className="size-[18px]" />
           </span>
         ) : (
-          <EntityAvatar
-            name={debt.contactName}
-            tone={receivable ? "ok" : "warn"}
-          />
+          <EntityAvatar name={debt.contactName} tone={tone} />
         )}
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium text-heading">
@@ -94,19 +102,24 @@ export function DebtCard({
             <div className="w-full">
               {/* La frase entera en UN elemento: los tests la buscan tal cual. */}
               <div className="text-xs text-muted">
-                {`Abonado ${fmtMinor(debt.paidMinor, debt.currency)} de ${fmtMinor(debt.totalMinor, debt.currency)} (${debt.pct}%)`}
+                {abonadoLabel(
+                  fmtMinor(debt.paidMinor, debt.currency),
+                  fmtMinor(debt.totalMinor, debt.currency),
+                  debt.pct
+                )}
               </div>
               <ProgressBar percent={debt.pct} className="mt-1.5" />
             </div>
           )}
-          {debt.nextDueAt && days !== null && (
+          {debt.nextDueAt && (
             // whitespace-normal: es la etiqueta más larga de la fila («… ·
             // Vencida hace 12 días») y en móviles de 320 px no cabe en una
             // línea.
-            <Badge variant={dueTone(days)} className="whitespace-normal">
-              <CalendarClock className="size-3 flex-none" />
-              Próxima cuota · {dueLabel(debt.nextDueAt)}
-            </Badge>
+            <DueBadge
+              dueAt={debt.nextDueAt}
+              prefix="Próxima cuota"
+              className="whitespace-normal"
+            />
           )}
         </div>
       )}
@@ -129,7 +142,11 @@ export function DebtCard({
   );
 }
 
-/** Fila de una deuda saldada o cancelada (historial). */
+/**
+ * Fila de una deuda saldada o cancelada (historial). El tono es neutro
+ * (cerrada ya no hay nada por cobrar ni pagar), así que el sentido de la
+ * deuda va en texto: en /deudas el historial mezcla las dos direcciones.
+ */
 export function ClosedDebtRow({
   debt,
   hideContact = false,
@@ -137,24 +154,28 @@ export function ClosedDebtRow({
   debt: DebtCardData;
   hideContact?: boolean;
 }) {
-  const receivable = debt.direction === "RECEIVABLE";
-  const DirectionIcon = receivable ? ArrowDownLeft : ArrowUpRight;
+  const tone = debtTone(debt.direction, debt.status);
+  const DirectionIcon = debtIcon(debt.direction);
+  const directionLabel =
+    DEBT_DIRECTION_LABELS[debt.direction as DebtDirection] ?? debt.direction;
 
   return (
     <Link
       href={`/deudas/${debt.id}`}
       className={cn("flex items-center gap-3 px-4 py-3", ROW_LINK)}
     >
-      {/* Neutro: cerrada ya no hay nada por cobrar ni pagar. */}
       {hideContact ? (
         <span
           aria-hidden="true"
-          className="flex size-9 flex-none items-center justify-center rounded-xl bg-subtle text-ink-soft"
+          className={cn(
+            "flex size-9 flex-none items-center justify-center rounded-xl",
+            TILE_TONE[tone]
+          )}
         >
           <DirectionIcon className="size-[18px]" />
         </span>
       ) : (
-        <EntityAvatar name={debt.contactName} />
+        <EntityAvatar name={debt.contactName} tone={tone} />
       )}
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium text-heading">
@@ -162,10 +183,8 @@ export function ClosedDebtRow({
         </div>
         <div className="truncate text-xs text-muted">
           {hideContact
-            ? receivable
-              ? "Por cobrar"
-              : "Por pagar"
-            : debt.description}
+            ? directionLabel
+            : `${directionLabel} · ${debt.description}`}
         </div>
       </div>
       <div className="flex flex-none flex-col items-end gap-1">

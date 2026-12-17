@@ -83,18 +83,19 @@ export function CountShareButton({
     }
   };
 
+  // Tamaño normal, no `sm`: en móvil es una de las dos acciones al pie de la
+  // calculadora y va a la altura de «Limpiar».
   return (
     <Button
       variant="outline"
-      size="sm"
       className={className}
       onClick={() => void share()}
       disabled={pieces === 0}
     >
       {copied ? (
-        <Check className="size-3.5 text-ok" />
+        <Check className="size-4 text-ok" />
       ) : (
-        <Share2 className="size-3.5" />
+        <Share2 className="size-4" />
       )}
       Compartir
     </Button>

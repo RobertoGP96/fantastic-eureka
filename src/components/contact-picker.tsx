@@ -77,14 +77,31 @@ export function ContactPicker({
         </span>
       </label>
 
+      {/* Estos avisos son lo único que dice A QUIÉN se le anota la deuda.
+          Para lectores de pantalla va una región viva aparte, SIEMPRE montada
+          y con un texto que solo cambia al pasar de existente a nuevo: la
+          frase visible lleva el nombre y se anunciaría en cada tecla. */}
+      <span role="status" className="sr-only">
+        {choice.kind === "existing"
+          ? "Se usará un contacto existente"
+          : choice.kind === "new"
+            ? "Se creará un contacto nuevo"
+            : ""}
+      </span>
       {choice.kind === "existing" && (
-        <p className="flex items-center gap-1.5 text-xs font-medium text-ok">
+        <p
+          aria-hidden
+          className="flex items-center gap-1.5 text-xs font-medium text-ok"
+        >
           <Check className="size-3.5 flex-none" />
           Contacto existente
         </p>
       )}
       {choice.kind === "new" && (
-        <p className="flex items-center gap-1.5 text-xs font-medium text-brand-ink">
+        <p
+          aria-hidden
+          className="flex items-center gap-1.5 text-xs font-medium text-brand-ink"
+        >
           <UserRoundPlus className="size-3.5 flex-none" />
           <span className="min-w-0 truncate">
             Se creará el contacto «{choice.name}»

@@ -1,6 +1,8 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowRight, LineChart, Plus } from "lucide-react";
 import { SplitLayout } from "@/components/content-grid";
+import { EmptyState } from "@/components/empty-state";
 import { PanelDrawer } from "@/components/form-drawer";
 import { Page, PageBody } from "@/components/page";
 import { PanelButton } from "@/components/panel-button";
@@ -10,21 +12,19 @@ import { ScreenHeader } from "@/components/screen-header";
 import { Section } from "@/components/section";
 import { SectionHeader } from "@/components/section-header";
 import { StatCard, StatGrid } from "@/components/stat-card";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
-import { fmtRate } from "@/lib/format";
+import { fmtDate, fmtRate } from "@/lib/format";
 import { invertRateScaled } from "@/lib/money";
 import { NEW_RATE_PANEL } from "../../panels";
 
 export const dynamic = "force-dynamic";
 
-const DATE_FMT = new Intl.DateTimeFormat("es", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-});
+// Filas del historial del par (el gráfico sí usa todos los registros).
+const HISTORY_ROWS = 30;
 
 export default async function TasaDetallePage({
   params,
@@ -36,11 +36,10 @@ export default async function TasaDetallePage({
   const fromCode = decodeURIComponent(from).toUpperCase();
   const toCode = decodeURIComponent(to).toUpperCase();
 
-  // Todas las monedas de una vez: salen el par de la URL y, además, las
-  // opciones del formulario «Registrar tasa» que hospeda esta página.
+  // Solo las dos monedas del par: el formulario «Registrar tasa» que hospeda
+  // esta página va con el par fijo y no necesita más opciones.
   const currencies = await prisma.currency.findMany({
-    where: { userId: user.id },
-    orderBy: [{ isBase: "desc" }, { code: "asc" }],
+    where: { userId: user.id, code: { in: [fromCode, toCode] } },
     select: { id: true, code: true, active: true },
   });
   const fromCurrency = currencies.find((c) => c.code === fromCode);
@@ -61,8 +60,32 @@ export default async function TasaDetallePage({
   const latest = history.at(-1) ?? null;
   const previous = history.at(-2) ?? null;
 
+  // Par sin registros: si el inverso sí los tiene, las conversiones ya se
+  // resuelven con él y el vacío debe decirlo en vez de parecer un error.
+  const inverseLatest = latest
+    ? null
+    : await prisma.exchangeRate.findFirst({
+        where: {
+          userId: user.id,
+          fromCurrencyId: toCurrency.id,
+          toCurrencyId: fromCurrency.id,
+        },
+        orderBy: { effectiveAt: "desc" },
+        select: { rateScaled: true },
+      });
+
+  // El servicio rechaza una tasa con una moneda oculta: en vez de dejar
+  // rellenar el formulario para acabar en «Moneda no válida», no se ofrece y
+  // se explica cómo desbloquearlo.
+  const hiddenCode = !fromCurrency.active
+    ? fromCode
+    : !toCurrency.active
+      ? toCode
+      : null;
+
   // Variación frente al registro anterior (puntos escalados → %), con dos
-  // decimales como mucho: es el chip de la tarjeta «Tasa vigente».
+  // decimales como mucho. Va en gris: que una tasa suba no es ni bueno ni
+  // malo (depende de qué lado del par tengas), así que no lleva verde/rojo.
   const deltaScaled =
     latest && previous ? latest.rateScaled - previous.rateScaled : null;
   const deltaPct =
@@ -84,51 +107,78 @@ export default async function TasaDetallePage({
     rateScaled: rate.rateScaled,
   }));
 
-  // Opciones del formulario: las activas y, aunque estén ocultas, las dos
-  // de este par (si no, no se podría registrar su tasa desde aquí).
-  const formCurrencies = currencies
-    .filter(
-      (c) => c.active || c.id === fromCurrency.id || c.id === toCurrency.id
-    )
-    .map((c) => ({ id: c.id, code: c.code }));
+  const shownHistory = history.slice(-HISTORY_ROWS).reverse();
+
+  // Una sola forma de abrir el drawer, repetida en la cabecera y en los
+  // vacíos. Con una moneda oculta no existe (ni el drawer tampoco).
+  const registerButton = (label: string, withIcon: boolean) =>
+    hiddenCode ? null : (
+      <PanelButton
+        panel={NEW_RATE_PANEL}
+        className={buttonVariants({ size: "sm" })}
+      >
+        {withIcon && <Plus className="size-3.5" />}
+        {label}
+      </PanelButton>
+    );
 
   return (
     <Page>
       <ScreenHeader
         title={`${fromCode} → ${toCode}`}
+        // La cifra vive en la tarjeta «Tasa vigente»: aquí solo su fecha.
         subtitle={
           latest
-            ? `1 ${fromCode} = ${fmtRate(latest.rateScaled)} ${toCode} · ${DATE_FMT.format(latest.effectiveAt)}`
-            : "Sin tasas registradas para este par."
+            ? `Actualizada el ${fmtDate(latest.effectiveAt)}`
+            : "Sin tasas registradas"
         }
         backHref="/tasas"
-        actions={
-          <PanelButton
-            panel={NEW_RATE_PANEL}
-            className={buttonVariants({ size: "sm" })}
-          >
-            <Plus className="size-3.5" />
-            Nueva
-          </PanelButton>
-        }
+        actions={registerButton("Nueva", true) ?? undefined}
       />
 
       <PageBody>
-        {!latest ? (
-          <Card
-            dashed
-            className="flex flex-col items-center gap-3 py-6 text-center"
-          >
-            <p className="text-sm text-muted">
-              Este par no tiene tasas registradas todavía.
-            </p>
-            <PanelButton
-              panel={NEW_RATE_PANEL}
-              className={buttonVariants({ size: "sm" })}
+        {hiddenCode && (
+          <p className="rounded-xl bg-subtle px-3.5 py-2.5 text-sm text-ink-soft">
+            {hiddenCode} está oculta: muéstrala en{" "}
+            <Link
+              href="/monedas"
+              className="font-semibold text-brand-ink hover:text-brand-mid"
             >
-              Registrar tasa
-            </PanelButton>
-          </Card>
+              Monedas
+            </Link>{" "}
+            para registrar tasas de este par.
+          </p>
+        )}
+
+        {!latest ? (
+          inverseLatest ? (
+            <EmptyState
+              icon={LineChart}
+              title="Este par se calcula con su inverso"
+              description={`Las conversiones de ${fromCode} a ${toCode} usan la tasa inversa (1 ${toCode} = ${fmtRate(inverseLatest.rateScaled)} ${fromCode}). Registra una directa si quieres seguir aquí su evolución.`}
+              cta={
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Link
+                    href={`/tasas/${toCode}/${fromCode}`}
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
+                  >
+                    Ver {toCode} → {fromCode}
+                  </Link>
+                  {registerButton("Registrar tasa", false)}
+                </div>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={LineChart}
+              title="Sin tasas para este par"
+              description={`Registra cuántos ${toCode} vale 1 ${fromCode}; el par inverso se calcula solo.`}
+              cta={registerButton("Registrar tasa", false) ?? undefined}
+            />
+          )
         ) : (
           <>
             {/* Sin inverso representable (tasa enorme) la tarjeta se omite y
@@ -139,8 +189,19 @@ export default async function TasaDetallePage({
                 label="Tasa vigente"
                 value={fmtRate(latest.rateScaled)}
                 unit={toCode}
-                delta={deltaPct}
-                hint={deltaPct !== null ? "vs anterior" : undefined}
+                hint={
+                  deltaPct !== null ? (
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <Badge className="money">
+                        {deltaPct > 0 ? "+" : ""}
+                        {deltaPct}%
+                      </Badge>
+                      frente al registro anterior
+                    </span>
+                  ) : (
+                    `por 1 ${fromCode}`
+                  )
+                }
                 className={
                   inverseScaled !== null
                     ? "col-span-2 @2xl/main:col-span-1"
@@ -152,13 +213,13 @@ export default async function TasaDetallePage({
                   label="Inverso"
                   value={fmtRate(inverseScaled)}
                   unit={fromCode}
-                  hint={`1 ${toCode} = ${fmtRate(inverseScaled)} ${fromCode}`}
+                  hint={`por 1 ${toCode}`}
                 />
               )}
               <StatCard
                 label="Registros"
                 value={history.length}
-                hint={`desde ${DATE_FMT.format(history[0].effectiveAt)}`}
+                hint={`desde ${fmtDate(history[0].effectiveAt)}`}
               />
             </StatGrid>
 
@@ -183,12 +244,21 @@ export default async function TasaDetallePage({
                 </Card>
               }
               aside={
-                <Section title="Histórico del par">
+                <Section
+                  title="Historial del par"
+                  action={
+                    history.length > HISTORY_ROWS ? (
+                      <span className="flex-none text-xs text-muted">
+                        Últimos {HISTORY_ROWS} de {history.length}
+                      </span>
+                    ) : undefined
+                  }
+                >
                   <Card
                     padding="none"
                     className="divide-y divide-line-2 overflow-hidden"
                   >
-                    {[...history].reverse().map((rate) => (
+                    {shownHistory.map((rate) => (
                       <div
                         key={rate.id}
                         className="flex items-center justify-between gap-3 px-4 py-3"
@@ -199,7 +269,7 @@ export default async function TasaDetallePage({
                           {fmtRate(rate.rateScaled)} {toCode}
                         </span>
                         <span className="flex-none text-xs text-muted">
-                          {DATE_FMT.format(rate.effectiveAt)}
+                          {fmtDate(rate.effectiveAt)}
                         </span>
                       </div>
                     ))}
@@ -211,17 +281,23 @@ export default async function TasaDetallePage({
         )}
       </PageBody>
 
-      <PanelDrawer
-        panel={NEW_RATE_PANEL}
-        title="Registrar tasa"
-        description={`Nueva tasa para ${fromCode} → ${toCode}`}
-      >
-        <RateForm
-          currencies={formCurrencies}
-          defaultFromId={fromCurrency.id}
-          defaultToId={toCurrency.id}
-        />
-      </PanelDrawer>
+      {!hiddenCode && (
+        <PanelDrawer
+          panel={NEW_RATE_PANEL}
+          title="Registrar tasa"
+          description={`Nueva tasa para ${fromCode} → ${toCode}`}
+        >
+          <RateForm
+            currencies={[
+              { id: fromCurrency.id, code: fromCode },
+              { id: toCurrency.id, code: toCode },
+            ]}
+            defaultFromId={fromCurrency.id}
+            defaultToId={toCurrency.id}
+            lockPair
+          />
+        </PanelDrawer>
+      )}
     </Page>
   );
 }

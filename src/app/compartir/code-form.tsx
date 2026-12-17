@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { KeyRound } from "lucide-react";
+import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { isWellFormedShareToken, sharePath } from "@/lib/account-share";
@@ -49,12 +50,18 @@ export function ShareCodeForm({ invalid = false }: { invalid?: boolean }) {
         </label>
         {/* En móvil el botón baja bajo el campo: el código pegado se ve
             entero. El campo NO fija alto ni tamaño de letra: en táctil debe
-            quedarse en 16 px (iOS hace zoom por debajo). */}
-        <div className="flex flex-col gap-2 sm:flex-row">
+            quedarse en 16 px (iOS hace zoom por debajo). El corte es del
+            contenedor del layout de /compartir, no del viewport. */}
+        <div className="flex flex-col gap-2 @lg/main:flex-row">
           <Input
             id="share-code"
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => {
+              setCode(e.target.value);
+              // El aviso (también el de ?invalido=1) habla del código
+              // anterior: se retira en cuanto se escribe otro.
+              setError(null);
+            }}
             placeholder="Pega aquí el código o el enlace"
             autoComplete="off"
             autoCapitalize="off"
@@ -68,11 +75,7 @@ export function ShareCodeForm({ invalid = false }: { invalid?: boolean }) {
           </Button>
         </div>
       </div>
-      {error && (
-        <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-          {error}
-        </div>
-      )}
+      <FormError>{error}</FormError>
     </form>
   );
 }

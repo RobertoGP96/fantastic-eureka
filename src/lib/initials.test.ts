@@ -24,5 +24,27 @@ describe("initials", () => {
 
   it("no parte caracteres fuera del plano básico", () => {
     expect(initials("😀 Ñico")).toBe("😀Ñ");
+    expect(initials("😀😎")).toBe("😀😎");
+    expect(initials("Ana 🏠")).toBe("A🏠");
+  });
+
+  it("con tres o más palabras usa el nombre y el último apellido", () => {
+    expect(initials("Juan Carlos Pérez")).toBe("JP");
+    expect(initials("María de los Ángeles Díaz Soto")).toBe("MS");
+  });
+
+  it("respeta letras fuera de ASCII", () => {
+    expect(initials("ñico Álvarez")).toBe("ÑÁ");
+    expect(initials("Óscar")).toBe("ÓS");
+    expect(initials("élite")).toBe("ÉL");
+  });
+
+  it("conserva el acento de un nombre en forma descompuesta (NFD)", () => {
+    expect(initials("Ángel Núñez".normalize("NFD"))).toBe("ÁN");
+  });
+
+  it("ignora tabuladores y saltos de línea alrededor del nombre", () => {
+    expect(initials("\tAna\n")).toBe("AN");
+    expect(initials("   \t\n ", "U")).toBe("U");
   });
 });

@@ -3,9 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { registerUser } from "@/app/actions/auth-actions";
+import { runAction } from "@/lib/run-action";
 
 export function RegisterForm() {
   const router = useRouter();
@@ -19,8 +21,12 @@ export function RegisterForm() {
   const submit = async () => {
     setSaving(true);
     setError(null);
-    const result = await registerUser({ name, email, password, confirm });
+    const result = await runAction(() =>
+      registerUser({ name, email, password, confirm })
+    );
     if (result.success) {
+      // `saving` sigue en true mientras navega: un segundo toque no intenta
+      // registrar otra vez el mismo correo.
       router.push("/");
       router.refresh();
     } else {
@@ -96,11 +102,7 @@ export function RegisterForm() {
         </label>
       </div>
 
-      {error && (
-        <div className="rounded-xl bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger">
-          {error}
-        </div>
-      )}
+      <FormError>{error}</FormError>
 
       <Button
         type="submit"

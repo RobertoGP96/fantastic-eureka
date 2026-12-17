@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarClock, ChevronRight, HandCoins } from "lucide-react";
+import { ChevronRight, HandCoins } from "lucide-react";
+import { ROW_LINK } from "@/components/debt-card";
 import { DebtPaymentForm } from "@/components/debt-payment-form";
 import { DeleteEntityButton } from "@/components/delete-entity-button";
+import { DueBadge } from "@/components/due-badge";
+import { EmptyState } from "@/components/empty-state";
 import { EntityAvatar } from "@/components/entity-avatar";
 import { PanelDrawer } from "@/components/form-drawer";
 import { LinkedAccountEditor } from "@/components/linked-account-editor";
@@ -18,24 +21,39 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
-import { fmtMinor, fmtMinorParts, minorToInput } from "@/lib/format";
-import { daysUntil, dueLabel } from "@/lib/dates";
-import { dueTone } from "@/lib/plans-core";
+import { TILE_TONE, debtIcon, debtTone } from "@/lib/commitment-tones";
+import {
+  abonadoLabel,
+  debtProgress,
+  settleDefaultMinor,
+  sumAmounts,
+} from "@/lib/debts-core";
+import {
+  fmtDate,
+  fmtMinor,
+  fmtMinorParts,
+  fmtSignedMinor,
+  minorToInput,
+} from "@/lib/format";
 import {
   DEBT_DIRECTION_LABELS,
+  DEBT_STATUS_LABELS,
   type DebtDirection,
+  type DebtStatus,
 } from "@/lib/domain";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 /** Nombre del drawer de abono (`/deudas/[id]#panel=abono`). */
 const PAYMENT_PANEL = "abono";
 
-const DATE_FMT = new Intl.DateTimeFormat("es", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-});
+// Abierta lleva el tinte de «activo», como la mensualidad activa; saldada es
+// el único estado verde. Cancelada (u otro estado) queda en gris.
+const STATUS_BADGE: Record<string, "accent" | "ok"> = {
+  OPEN: "accent",
+  PAID: "ok",
+};
 
 // En escritorio hay dos columnas (principal + lateral). En móvil las dos se
 // «disuelven» (contents) y sus bloques se intercalan en UNA columna con este
@@ -62,32 +80,61 @@ export default async function DeudaDetallePage({
   const user = await requireSessionUser();
   const { id } = await params;
 
-  const debt = await prisma.debt.findFirst({
-    where: { id, userId: user.id },
-    include: {
-      contact: true,
-      currency: true,
-      payments: { orderBy: { paidAt: "desc" } },
-      plans: {
-        include: {
-          installments: {
-            where: { status: "PENDING" },
-            orderBy: { dueAt: "asc" },
+  // Las cuentas no dependen de la deuda salvo por la moneda: se piden todas
+  // a la vez y se filtran aquí, en vez de esperar a la deuda para lanzar una
+  // segunda consulta.
+  const [debt, userAccounts] = await Promise.all([
+    prisma.debt.findFirst({
+      where: { id, userId: user.id },
+      include: {
+        contact: { select: { id: true, name: true } },
+        currency: true,
+        // Cada abono con la cuenta de su movimiento: la fila enlaza a él.
+        payments: {
+          orderBy: { paidAt: "desc" },
+          select: {
+            id: true,
+            amountMinor: true,
+            paidAt: true,
+            transactionId: true,
+            transaction: {
+              select: { account: { select: { name: true } } },
+            },
+          },
+        },
+        plans: {
+          where: { active: true },
+          select: {
+            id: true,
+            kind: true,
+            accountId: true,
+            installments: {
+              where: { status: "PENDING" },
+              select: { id: true, dueAt: true, amountMinor: true },
+              orderBy: { dueAt: "asc" },
+            },
           },
         },
       },
-    },
-  });
+    }),
+    prisma.account.findMany({
+      where: { userId: user.id, archived: false },
+      select: { id: true, name: true, currencyId: true },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
   if (!debt) notFound();
 
-  const paid = debt.payments.reduce((acc, p) => acc + p.amountMinor, 0);
-  const remaining = debt.totalMinor - paid;
-  const pct = Math.min(
-    100,
-    Math.round((paid / Math.max(1, debt.totalMinor)) * 100)
-  );
-  const activePlans = debt.plans.filter((plan) => plan.active);
-  const pendingInstallments = activePlans
+  const accounts = userAccounts
+    .filter((account) => account.currencyId === debt.currencyId)
+    .map((account) => ({ id: account.id, name: account.name }));
+
+  const {
+    paidMinor: paid,
+    remainingMinor: remaining,
+    pct,
+  } = debtProgress(debt.totalMinor, sumAmounts(debt.payments));
+  const pendingInstallments = debt.plans
     .flatMap((plan) =>
       plan.installments.map((inst) => ({
         ...inst,
@@ -97,17 +144,38 @@ export default async function DeudaDetallePage({
     )
     .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime());
   // Enlace a la mensualidad cuando la deuda se cobra/paga por cuotas.
-  const planId = activePlans[0]?.id ?? null;
-
-  const accounts = await prisma.account.findMany({
-    where: { userId: user.id, archived: false, currencyId: debt.currencyId },
-    select: { id: true, name: true },
-    orderBy: { createdAt: "asc" },
-  });
+  const planId = debt.plans[0]?.id ?? null;
 
   const isOpen = debt.status === "OPEN";
   const receivable = debt.direction === "RECEIVABLE";
+  // Mapa único de tonos: ok = me deben, brand = debo, neutral = cerrada.
+  const tone = debtTone(debt.direction, debt.status);
+  const DirectionIcon = debtIcon(debt.direction);
+
+  // La tarjeta de resumen cuenta cómo está la deuda según su estado. Antes
+  // cualquier deuda no abierta decía «Saldada» en verde, también la cancelada.
   const remainingParts = fmtMinorParts(remaining, debt.currency);
+  const summary = isOpen
+    ? ({
+        label: "Pendiente",
+        parts: remainingParts,
+        tone: "default",
+        bar: "brand",
+      } as const)
+    : debt.status === "PAID"
+      ? ({
+          label: "Total saldado",
+          parts: fmtMinorParts(debt.totalMinor, debt.currency),
+          tone: "ok",
+          bar: "ok",
+        } as const)
+      : ({
+          // Cancelada: lo que se dejó de cobrar o pagar, sin color de alarma.
+          label: receivable ? "Quedó sin cobrar" : "Quedó sin pagar",
+          parts: remainingParts,
+          tone: "default",
+          bar: "track",
+        } as const);
 
   return (
     <Page>
@@ -116,7 +184,15 @@ export default async function DeudaDetallePage({
         subtitle={debt.description}
         backHref="/deudas"
       >
-        <Badge>{DEBT_DIRECTION_LABELS[debt.direction as DebtDirection]}</Badge>
+        <div className="flex flex-wrap gap-1.5">
+          <Badge>
+            {DEBT_DIRECTION_LABELS[debt.direction as DebtDirection] ??
+              debt.direction}
+          </Badge>
+          <Badge variant={STATUS_BADGE[debt.status] ?? "neutral"}>
+            {DEBT_STATUS_LABELS[debt.status as DebtStatus] ?? debt.status}
+          </Badge>
+        </div>
       </ScreenHeader>
 
       <PageBody>
@@ -143,7 +219,12 @@ export default async function DeudaDetallePage({
                   className="divide-y divide-line-2 overflow-hidden"
                 >
                   {pendingInstallments.map((inst) => {
-                    const days = daysUntil(inst.dueAt);
+                    const accountId = inst.planAccountId ?? debt.accountId;
+                    // Nunca más que lo pendiente de la deuda (ni negativo).
+                    const proposed = settleDefaultMinor(
+                      inst.amountMinor,
+                      remaining
+                    );
                     return (
                       <div
                         key={inst.id}
@@ -155,29 +236,29 @@ export default async function DeudaDetallePage({
                               {fmtMinor(inst.amountMinor, debt.currency)}
                             </div>
                             <div className="text-xs text-muted">
-                              {DATE_FMT.format(inst.dueAt)}
+                              {fmtDate(inst.dueAt)}
                             </div>
                           </div>
-                          <Badge variant={dueTone(days)}>
-                            <CalendarClock className="size-3" />
-                            {dueLabel(inst.dueAt)}
-                          </Badge>
+                          <DueBadge dueAt={inst.dueAt} />
                         </div>
                         <div className="@4xl/main:w-80 @4xl/main:flex-none">
-                          {/* key: re-inicializa la preselección si cambia la cuenta vinculada */}
+                          {/* key por cuota, cuenta y monto propuesto: al
+                              saldar llega la cuota siguiente y el formulario
+                              se re-inicializa; lo mismo si cambia la cuenta
+                              vinculada o si un abono libre baja el pendiente
+                              (sin el monto en la key, el campo seguía
+                              proponiendo más de lo que queda por cobrar). */}
                           <SettleInstallment
-                            key={inst.planAccountId ?? debt.accountId ?? "none"}
+                            key={`${inst.id}-${accountId ?? "none"}-${proposed}`}
                             installmentId={inst.id}
                             accounts={accounts}
                             defaultAmount={minorToInput(
-                              Math.min(inst.amountMinor, remaining),
+                              proposed,
                               debt.currency.decimalPlaces
                             )}
                             currencyCode={debt.currency.code}
                             kind={inst.planKind}
-                            defaultAccountId={
-                              inst.planAccountId ?? debt.accountId
-                            }
+                            defaultAccountId={accountId}
                           />
                         </div>
                       </div>
@@ -191,26 +272,68 @@ export default async function DeudaDetallePage({
                 quedaría vacía junto a la lateral. */}
             <Section title="Historial de abonos" className={MOBILE_ORDER.history}>
               {debt.payments.length === 0 ? (
-                <Card className="py-6 text-center text-sm text-muted">
-                  Sin abonos todavía.
-                </Card>
+                <EmptyState
+                  compact
+                  icon={HandCoins}
+                  title="Sin abonos todavía"
+                  description={
+                    receivable
+                      ? "Cada cobro que registres aparecerá aquí con su movimiento."
+                      : "Cada pago que registres aparecerá aquí con su movimiento."
+                  }
+                />
               ) : (
                 <Card
                   padding="none"
                   className="divide-y divide-line-2 overflow-hidden"
                 >
+                  {/* Cada abono es UN enlace a su movimiento: ahí se corrige
+                      o se elimina uno equivocado. */}
                   {debt.payments.map((payment) => (
-                    <div
+                    <Link
                       key={payment.id}
-                      className="flex items-center justify-between gap-3 px-4 py-3"
+                      href={`/movimientos/${payment.transactionId}`}
+                      className={cn(
+                        "flex items-center gap-3 px-4 py-3",
+                        ROW_LINK
+                      )}
                     >
-                      <span className="text-sm font-medium text-heading">
-                        {DATE_FMT.format(payment.paidAt)}
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "flex size-9 flex-none items-center justify-center rounded-xl",
+                          TILE_TONE[tone]
+                        )}
+                      >
+                        <DirectionIcon className="size-[18px]" />
                       </span>
-                      <span className="money text-[15px] font-semibold whitespace-nowrap text-ok">
-                        +{fmtMinor(payment.amountMinor, debt.currency)}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-heading">
+                          {fmtDate(payment.paidAt)}
+                        </div>
+                        <div className="truncate text-xs text-muted">
+                          {payment.transaction.account.name}
+                        </div>
+                      </div>
+                      {/* Signo y color como en las listas de movimientos: lo
+                          que entra, «+» en verde; lo que sale, «-» neutro
+                          (antes todo abono salía «+» en verde, también el de
+                          una deuda que pago yo). El monto va en UN elemento
+                          («+1 000 CUP»): los tests lo buscan con getByText. */}
+                      <span
+                        className={cn(
+                          "money flex-none text-[15px] font-semibold whitespace-nowrap",
+                          receivable ? "text-ok" : "text-heading"
+                        )}
+                      >
+                        {fmtSignedMinor(
+                          receivable
+                            ? payment.amountMinor
+                            : -payment.amountMinor,
+                          debt.currency
+                        )}
                       </span>
-                    </div>
+                    </Link>
                   ))}
                 </Card>
               )}
@@ -222,15 +345,19 @@ export default async function DeudaDetallePage({
                 página y en un único elemento (la pista de la tarjeta): los
                 tests la buscan con getByText. */}
             <StatCard
-              label="Pendiente"
+              label={summary.label}
               size="lg"
-              value={isOpen ? remainingParts.amount : "Saldada"}
-              unit={isOpen ? remainingParts.code : undefined}
-              tone={isOpen ? "default" : "ok"}
-              hint={`Abonado ${fmtMinor(paid, debt.currency)} de ${fmtMinor(debt.totalMinor, debt.currency)} (${pct}%)`}
+              value={summary.parts.amount}
+              unit={summary.parts.code}
+              tone={summary.tone}
+              hint={abonadoLabel(
+                fmtMinor(paid, debt.currency),
+                fmtMinor(debt.totalMinor, debt.currency),
+                pct
+              )}
               className={MOBILE_ORDER.summary}
             >
-              <ProgressBar percent={pct} />
+              <ProgressBar percent={pct} tone={summary.bar} />
             </StatCard>
 
             {isOpen && (
@@ -264,10 +391,7 @@ export default async function DeudaDetallePage({
               className={`flex items-center gap-3 px-4 py-3 ${MOBILE_ORDER.contact}`}
             >
               <Link href={`/contactos/${debt.contact.id}`}>
-                <EntityAvatar
-                  name={debt.contact.name}
-                  tone={receivable ? "ok" : "warn"}
-                />
+                <EntityAvatar name={debt.contact.name} tone={tone} />
                 <div className="min-w-0 flex-1">
                   <div className="text-xs text-muted">Contacto</div>
                   <div className="truncate text-sm font-medium text-heading">
@@ -295,6 +419,7 @@ export default async function DeudaDetallePage({
           <DebtPaymentForm
             key={debt.accountId ?? "none"}
             debtId={debt.id}
+            direction={debt.direction}
             accounts={accounts}
             currencyCode={debt.currency.code}
             remainingLabel={fmtMinor(remaining, debt.currency)}

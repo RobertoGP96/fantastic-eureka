@@ -44,14 +44,25 @@ describe("RateLineChart", () => {
   it("dibuja la línea con un punto por registro y área de lavado", () => {
     const { container } = renderChart();
     const line = container.querySelector(
-      'path[stroke="var(--color-brand)"]'
+      'path[stroke="var(--color-chart-1)"]'
     ) as SVGPathElement;
     expect(line).toBeTruthy();
     // Un comando M inicial + 6 L = 7 puntos.
     expect(line.getAttribute("d")!.split("L")).toHaveLength(POINTS.length);
     expect(
-      container.querySelector('path[fill="var(--color-brand)"]')
+      container.querySelector('path[fill="var(--color-chart-1)"]')
     ).toBeTruthy();
+  });
+
+  it("rotula ejes y ticks en tinta muted a 11 px (mínimo de la escala)", () => {
+    const { container } = renderChart();
+    const labels = [...container.querySelectorAll("text")];
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) {
+      expect(label.getAttribute("font-size")).toBe("11");
+      // muted-2 es borde de campos y trazos decorativos, nunca texto.
+      expect(label.getAttribute("fill")).not.toBe("var(--color-muted-2)");
+    }
   });
 
   it("expone un aria-label descriptivo con la última tasa", () => {
@@ -95,10 +106,41 @@ describe("RateLineChart", () => {
     expect(screen.queryByText("1 EUR = 458 CUP")).toBeNull();
   });
 
+  it("en táctil un toque marca el punto y se suelta al tocar fuera", () => {
+    const { container } = renderChart();
+    const svg = container.querySelector("svg")!;
+    // jsdom no trae PointerEvent: se simula con MouseEvent + pointerType.
+    const touch = (type: string, init: MouseEventInit) =>
+      Object.assign(new MouseEvent(type, { bubbles: true, ...init }), {
+        pointerType: "touch",
+      });
+    fireEvent(svg, touch("pointerdown", { clientX: 0 }));
+    expect(screen.getByText("1 EUR = 418 CUP")).toBeTruthy();
+    // Levantar el dedo dispara pointerleave: el valor sigue a la vista.
+    fireEvent(svg, touch("pointerout", { relatedTarget: document.body }));
+    expect(screen.getByText("1 EUR = 418 CUP")).toBeTruthy();
+    fireEvent(document.body, touch("pointerdown", {}));
+    expect(screen.queryByText("1 EUR = 418 CUP")).toBeNull();
+  });
+
+  it("un scroll que empieza sobre el gráfico (pointercancel) no deja el punto fijado", () => {
+    const { container } = renderChart();
+    const svg = container.querySelector("svg")!;
+    const touch = (type: string, init: MouseEventInit) =>
+      Object.assign(new MouseEvent(type, { bubbles: true, ...init }), {
+        pointerType: "touch",
+      });
+    fireEvent(svg, touch("pointerdown", { clientX: 0 }));
+    expect(screen.getByText("1 EUR = 418 CUP")).toBeTruthy();
+    // El navegador se queda con el gesto para desplazar la página.
+    fireEvent(svg, touch("pointercancel", {}));
+    expect(screen.queryByText("1 EUR = 418 CUP")).toBeNull();
+  });
+
   it("con un solo punto no dibuja línea pero sí el punto etiquetado", () => {
     const { container } = renderChart([POINTS[0]]);
     expect(
-      container.querySelector('path[stroke="var(--color-brand)"]')
+      container.querySelector('path[stroke="var(--color-chart-1)"]')
     ).toBeNull();
     expect(container.querySelector("circle")).toBeTruthy();
     // "418" aparece como tick Y y como etiqueta directa del punto.

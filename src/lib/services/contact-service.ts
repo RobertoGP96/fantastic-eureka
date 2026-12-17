@@ -1,11 +1,22 @@
 // Servicio de contactos (las personas de las deudas y mensualidades).
 //
+// Un contacto nace por alta directa (`createContact`) o al vuelo desde el
+// formulario de una deuda o de una mensualidad, que mandan solo el nombre
+// (`contactIdForName`, que llaman createDebt y createPlan).
+//
 // Reglas:
 //   · El nombre no se repite al crear ni al renombrar, comparado SIN acentos
-//     ni mayúsculas (`normalizeContactName`). Se compara en JS y no con
-//     `mode: "insensitive"`: así también iguala acentos y no depende de cómo
-//     escape Prisma los comodines. No hay unicidad en BD a propósito: ya
-//     existen duplicados antiguos (cada deuda creaba su contacto).
+//     ni mayúsculas pero conservando la «ñ» (`normalizeContactName`). Se
+//     compara en JS y no con `mode: "insensitive"`: así también iguala
+//     acentos y no depende de cómo escape Prisma los comodines. No hay
+//     unicidad en BD a propósito: ya existen duplicados antiguos (cada deuda
+//     creaba su contacto) y un índice único convertiría en rechazo
+//     definitivo las altas offline del móvil.
+//   · La regla anterior es de la WEB. Un alta que trae id de cliente (push
+//     móvil: `ids.id` en contact.create, `ids.contactId` en debt.create y
+//     plan.create) NUNCA se deduplica: el contacto ya existe en el teléfono
+//     con ese id y tiene que existir aquí con el mismo. Los duplicados que
+//     entren así se arreglan con `mergeContacts`.
 //   · Un contacto con deudas NO se elimina (la FK Debt→Contact es RESTRICT):
 //     se eliminan antes sus deudas o se fusiona con otro contacto.
 //   · El pull móvil solo entrega filas con `updatedAt` nuevo. El SET NULL de
@@ -83,6 +94,44 @@ async function lockContacts(
   }
 }
 
+/**
+ * Id del contacto para una deuda o una mensualidad que llega solo con el
+ * NOMBRE. Siempre dentro de la transacción que crea la deuda o el plan, para
+ * no dejar un contacto huérfano si eso falla.
+ *
+ *   · Sin `clientId` (web): reutiliza el contacto que ya se llama así. El
+ *     formulario ya lo resuelve en el navegador, pero contra la lista que
+ *     cargó la página: con la PWA abierta desde ayer, otra pestaña o un alta
+ *     hecha desde el teléfono, esa lista está vieja y se duplicaba a la
+ *     persona. Por id ascendente para que, si ya hay duplicados, se elija
+ *     siempre el mismo.
+ *   · Con `clientId` (móvil): crea SIEMPRE con ese id. El teléfono ya guardó
+ *     el contacto con él y espera reencontrar esa misma fila en el pull.
+ */
+export async function contactIdForName(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  name: string,
+  clientId?: string
+): Promise<string> {
+  if (clientId === undefined) {
+    const wanted = normalizeContactName(name);
+    const contacts = await tx.contact.findMany({
+      where: { userId },
+      select: { id: true, name: true },
+      orderBy: { id: "asc" },
+    });
+    const existing = contacts.find(
+      (contact) => normalizeContactName(contact.name) === wanted
+    );
+    if (existing) return existing.id;
+  }
+  const created = await tx.contact.create({
+    data: { id: clientIdOrUndefined(clientId), name, userId },
+  });
+  return created.id;
+}
+
 export async function createContact(
   { db, userId }: ServiceContext,
   input: unknown,
@@ -97,7 +146,13 @@ export async function createContact(
   }
 
   try {
-    if (await nameTaken(db, userId, parsed.data.name)) {
+    // Con id de cliente (push móvil) el contacto YA existe en el teléfono con
+    // ese id: rechazarlo lo dejaría allí sin fila en el servidor (la operación
+    // queda REJECTED para siempre) y sus deudas no entrarían nunca.
+    if (
+      options.id === undefined &&
+      (await nameTaken(db, userId, parsed.data.name))
+    ) {
       return { success: false, error: NAME_TAKEN };
     }
     const contact = await db.contact.create({
