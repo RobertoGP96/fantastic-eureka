@@ -61,8 +61,8 @@ describe("AppSidebar", () => {
       "/contactos"
     );
 
-    // Las tres vistas del módulo van seguidas: es el orden de las pestañas
-    // de <DebtsTabs> en móvil y el del grupo «Compromisos» de /mas.
+    // Las tres vistas del módulo van seguidas: es el orden del grupo
+    // «Compromisos» de /mas.
     const hrefs = [...container.querySelectorAll("a")].map((link) =>
       link.getAttribute("href")
     );

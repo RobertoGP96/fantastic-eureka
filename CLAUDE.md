@@ -742,8 +742,7 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   + lateral 4, `asideFirst` si el lateral va antes en móvil), ambos con
   las container queries `@…/main`. Además `section.tsx` (`Section` =
   `<section>` + `SectionHeader`, que es como los E2E localizan las
-  secciones), `section-tabs.tsx` (`DebtsTabs`, sobre `SegmentedLinks`),
-  `form-field.tsx` (`Field` con el `<label>` ENVOLVIENDO al control y
+  secciones), `form-field.tsx` (`Field` con el `<label>` ENVOLVIENDO al control y
   `FormError`; los Select de formulario son `SelectTrigger variant="form"
   className="w-full"` y las elecciones excluyentes `Segmented
   layout="fill"`), `entity-avatar.tsx` (iniciales con
@@ -887,9 +886,10 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   un `<div>`: el `<main>` lo pone cada página con `<Page>`) y la columna de
   contenido `@container/main` (`max-w-6xl`). `/mensualidades` y
   `/contactos` tienen entrada propia en el sidebar (grupo Compromisos) y en
-  `/mas`; en la barra inferior cuelgan de la pestaña Deudas, y las tres
-  vistas comparten las pestañas `DebtsTabs`
-  (`src/components/section-tabs.tsx`). `/mas` es una página estrecha
+  `/mas`; en la barra inferior cuelgan de la pestaña Deudas. Las tres
+  vistas NO llevan pestañas de sección Deudas | Mensualidades | Contactos
+  (`DebtsTabs`): se quitaron a petición del usuario (2026-12-16); en móvil
+  se llega a Mensualidades y Contactos desde `/mas`. `/mas` es una página estrecha
   («Más»): `src/app/(app)/mas/menu-sections.tsx` exporta `MENU_SECTIONS`
   (Compromisos · Efectivo · Registros · Ajustes), `MENU_CARD`, `MENU_ROW`,
   `MenuRowText`, `MenuRowChevron` y `MenuSections`; cada grupo es una
