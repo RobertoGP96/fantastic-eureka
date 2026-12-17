@@ -33,8 +33,8 @@ const RIGHT: NavItem[] = [
     href: "/deudas",
     icon: HandCoins,
     label: "Deudas",
-    // Mensualidades y Contactos cuelgan de esta pestaña: las tres vistas
-    // comparten las pestañas de sección (DebtsTabs).
+    // Mensualidades y Contactos cuelgan de esta pestaña (se llega a ellas
+    // desde /mas; las vistas ya no llevan pestañas de sección).
     isActive: (p) =>
       p.startsWith("/deudas") ||
       p.startsWith("/mensualidades") ||

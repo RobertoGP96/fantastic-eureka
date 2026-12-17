@@ -11,7 +11,6 @@ import {
 import { PlanForm } from "@/components/plan-form";
 import { ScreenHeader } from "@/components/screen-header";
 import { Section } from "@/components/section";
-import { DebtsTabs } from "@/components/section-tabs";
 import { StatGrid } from "@/components/stat-card";
 import {
   TotalsStatCard,
@@ -117,8 +116,6 @@ export default async function MensualidadesPage({
       </ScreenHeader>
 
       <PageBody>
-        <DebtsTabs current="/mensualidades" />
-
         {(payTotals.length > 0 || collectTotals.length > 0) && (
           <StatGrid cols={2}>
             <TotalsStatCard

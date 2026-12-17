@@ -7,7 +7,6 @@ import { Page, PageBody } from "@/components/page";
 import { PanelButton } from "@/components/panel-button";
 import { ScreenHeader } from "@/components/screen-header";
 import { Section } from "@/components/section";
-import { DebtsTabs } from "@/components/section-tabs";
 import { StatGrid } from "@/components/stat-card";
 import {
   TotalsStatCard,
@@ -117,8 +116,6 @@ export default async function DeudasPage({
       </ScreenHeader>
 
       <PageBody>
-        <DebtsTabs current="/deudas" />
-
         {(receivableTotals.length > 0 || payableTotals.length > 0) && (
           <StatGrid cols={2}>
             <TotalsStatCard

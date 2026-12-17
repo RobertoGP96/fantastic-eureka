@@ -6,7 +6,6 @@ import { PanelDrawer } from "@/components/form-drawer";
 import { Page, PageBody } from "@/components/page";
 import { PanelButton } from "@/components/panel-button";
 import { ScreenHeader } from "@/components/screen-header";
-import { DebtsTabs } from "@/components/section-tabs";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SegmentedLinks } from "@/components/ui/segmented";
@@ -190,8 +189,6 @@ export default async function ContactosPage({
       />
 
       <PageBody>
-        <DebtsTabs current="/contactos" />
-
         {rows.length === 0 ? (
           <EmptyState
             icon={UsersRound}
