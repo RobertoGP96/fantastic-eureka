@@ -9,6 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { getAccountIcon } from "@/lib/account-icons";
+import { RegisterTrigger } from "@/components/register-trigger";
 import { BrandMark } from "@/components/brand-mark";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
@@ -80,16 +81,16 @@ export const dynamic = "force-dynamic";
 const NEW_ACCOUNT_HREF = panelHref("/cuentas", "nueva-cuenta");
 
 const QUICK_ACTIONS = [
-  { href: "/registrar?tipo=gasto", icon: ArrowUpRight, label: "Gasto" },
-  { href: "/registrar?tipo=ingreso", icon: ArrowDownLeft, label: "Ingreso" },
-  {
-    href: "/registrar?tipo=transferencia",
-    icon: ArrowRightLeft,
-    label: "Transferir",
-  },
+  // Con `mode`: abre el formulario de registro en su panel.
+  { mode: "gasto", icon: ArrowUpRight, label: "Gasto" },
+  { mode: "ingreso", icon: ArrowDownLeft, label: "Ingreso" },
+  { mode: "transferencia", icon: ArrowRightLeft, label: "Transferir" },
   { href: "/conteo", icon: Banknote, label: "Arqueo" },
   { href: "/calculadora", icon: Calculator, label: "Calcular" },
-];
+] as const;
+
+const QUICK_ACTION =
+  "flex flex-col items-center gap-1.5 rounded-xl border border-line bg-card px-1 py-2.5 text-[11px] font-medium text-ink-soft transition-colors hover:bg-subtle hover:text-heading focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none @3xl/main:flex-row @3xl/main:gap-2 @3xl/main:px-3.5 @3xl/main:py-2 @3xl/main:text-sm";
 
 // Columnas de cada celda dentro de una fila de 12 (ver dashboard-layout.ts).
 // Cadenas literales: el escáner de Tailwind no ve clases construidas al vuelo.
@@ -351,16 +352,29 @@ export default async function HomePage() {
     >
       {QUICK_ACTIONS.map((action) => {
         const Icon = action.icon;
-        return (
-          <Link
-            key={action.href}
-            href={action.href}
-            className="flex flex-col items-center gap-1.5 rounded-xl border border-line bg-card px-1 py-2.5 text-[11px] font-medium text-ink-soft transition-colors hover:bg-subtle hover:text-heading focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none @3xl/main:flex-row @3xl/main:gap-2 @3xl/main:px-3.5 @3xl/main:py-2 @3xl/main:text-sm"
-          >
+        const content = (
+          <>
             <span className="flex size-8 items-center justify-center rounded-lg bg-chip text-brand-ink @3xl/main:size-auto @3xl/main:bg-transparent">
               <Icon className="size-4" />
             </span>
             {action.label}
+          </>
+        );
+        return "mode" in action ? (
+          <RegisterTrigger
+            key={action.label}
+            mode={action.mode}
+            className={QUICK_ACTION}
+          >
+            {content}
+          </RegisterTrigger>
+        ) : (
+          <Link
+            key={action.label}
+            href={action.href}
+            className={QUICK_ACTION}
+          >
+            {content}
           </Link>
         );
       })}

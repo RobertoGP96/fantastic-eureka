@@ -38,8 +38,8 @@ import { cn } from "@/lib/utils";
 
 type Side = "bottom" | "right";
 
-interface FormDrawerContextValue {
-  /** true cuando el formulario vive dentro de un drawer. */
+export interface FormDrawerContextValue {
+  /** true cuando el formulario vive en un drawer o en un `FormPopover`. */
   inDrawer: boolean;
   busy: boolean;
   /** Mientras `busy`, el drawer no se puede descartar. */
@@ -50,7 +50,8 @@ interface FormDrawerContextValue {
   closeAndGo: (href: string) => void;
 }
 
-const FormDrawerContext = createContext<FormDrawerContextValue | null>(null);
+/** Lo proveen `FormDrawer` y `FormPopover`; se consume con `useFormDrawer`. */
+export const FormDrawerContext = createContext<FormDrawerContextValue | null>(null);
 
 /**
  * Contexto del drawer que envuelve al formulario. Fuera de un drawer

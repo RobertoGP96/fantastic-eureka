@@ -8,6 +8,13 @@ const nav = vi.hoisted(() => ({ pathname: "/" }));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => nav.pathname,
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
+
+// La action arrastra módulos solo de servidor; aquí no se registra nada.
+vi.mock("@/app/actions/transaction-actions", () => ({
+  registerIncomeExpense: vi.fn(),
+  registerTransfer: vi.fn(),
 }));
 
 import { BottomNav } from "./bottom-nav";

@@ -1,11 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowRightLeft } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { ArrowRightLeft, Wallet } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
+import {
+  FORM_DRAWER_FORM,
+  FormDrawerBody,
+  FormDrawerFooter,
+  useFormDrawer,
+} from "@/components/form-drawer";
 import { FormError } from "@/components/form-field";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
@@ -29,48 +36,24 @@ import {
   RATE_SCALE,
 } from "@/lib/money";
 import { fmtMinor } from "@/lib/format";
-import {
-  buildPairMap,
-  resolveRateScaled,
-  type PairRateLite,
-} from "@/lib/rate-resolve";
+import { buildPairMap, resolveRateScaled } from "@/lib/rate-resolve";
 import { countedTotalMinor } from "@/lib/counting";
 import {
   DenominationBreakdownField,
   type BreakdownDenomination,
 } from "@/components/denomination-breakdown-field";
+import { openPanel } from "@/hooks/use-panel";
+import type { RegisterOptions } from "@/lib/form-option-types";
+import type { RegisterMode as Mode } from "@/lib/register-core";
 import { useUI } from "@/lib/ui-store";
 import { toLocalDateISO } from "@/lib/dates";
 import { panelHref } from "@/lib/panel-core";
 import { runAction } from "@/lib/run-action";
 
-export interface AccountOption {
-  id: string;
-  name: string;
-  currency: { id: string; code: string; decimalPlaces: number };
-}
-
-/** Denominaciones (con stock derivado) por cuenta CASH_BOX. */
-export type CashBoxStockMap = Record<string, BreakdownDenomination[]>;
-
-export interface CategoryOption {
-  id: string;
-  name: string;
-  kind: string;
-}
-
-export interface CurrencyOption {
-  id: string;
-  code: string;
-  decimalPlaces: number;
-}
-
 // Las tasas se escriben con la misma precisión con que se almacenan (×10 000).
 const RATE_DECIMALS = { decimalPlaces: 4 };
 
 type RateDirection = "AMOUNT_TO_ACCOUNT" | "ACCOUNT_TO_AMOUNT";
-
-type Mode = "gasto" | "ingreso" | "transferencia";
 
 // Opciones del control segmentado (forma {value, label} de <Segmented>).
 const MODES: { value: Mode; label: string }[] = [
@@ -87,10 +70,64 @@ const MODES_SINGLE_ACCOUNT = MODES.map((option) =>
 // Radix Select no admite value "": valor especial para «Sin categoría».
 const NO_CATEGORY = "__none__";
 
+const NEW_ACCOUNT_PANEL = "nueva-cuenta";
+
 // Fecha LOCAL: con toISOString() (UTC) el formulario proponía «mañana»
 // cada noche y el movimiento se guardaba 24 h en el futuro.
 const todayISO = () => toLocalDateISO();
 
+/**
+ * Enlace a «Nueva cuenta», que es un drawer de /cuentas. Desde el panel de
+ * registro hay que cerrarlo primero; y si ya se está en /cuentas, abrir el
+ * drawer directamente: Next no avisa de un cambio que es solo de fragmento.
+ */
+function NewAccountLink({
+  className,
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
+  const pathname = usePathname();
+  const { inDrawer, closeAndGo } = useFormDrawer();
+  const href = panelHref("/cuentas", NEW_ACCOUNT_PANEL);
+  return (
+    <Link
+      href={href}
+      className={className}
+      onClick={(event) => {
+        if (!inDrawer) return;
+        event.preventDefault();
+        if (pathname === "/cuentas") openPanel(NEW_ACCOUNT_PANEL);
+        else closeAndGo(href);
+      }}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** Sin cuentas no hay dónde registrar: que no sea un callejón sin salida. */
+export function NoAccountsYet() {
+  return (
+    <EmptyState
+      icon={Wallet}
+      title="Primero crea una cuenta"
+      description="Los movimientos se registran en una cuenta o caja. Crea la primera y vuelve aquí."
+      cta={
+        <NewAccountLink className={buttonVariants()}>
+          Crear cuenta
+        </NewAccountLink>
+      }
+    />
+  );
+}
+
+/**
+ * Alta de gasto, ingreso o transferencia. En un panel (`RegisterTrigger`)
+ * reparte campos y botón en cuerpo con scroll + pie fijo; en la página
+ * /registrar pinta su propia tarjeta.
+ */
 export function RegisterForm({
   accounts,
   categories,
@@ -100,17 +137,12 @@ export function RegisterForm({
   cashBoxStock,
   initialMode,
   initialAccountId,
-}: {
-  accounts: AccountOption[];
-  categories: CategoryOption[];
-  currencies: CurrencyOption[];
-  pairRates: PairRateLite[];
-  baseCurrencyId: string | null;
-  cashBoxStock: CashBoxStockMap;
+}: RegisterOptions & {
   initialMode: Mode;
   initialAccountId?: string;
 }) {
   const router = useRouter();
+  const { inDrawer, setBusy, close } = useFormDrawer();
   const { showToast } = useUI();
 
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -321,6 +353,7 @@ export function RegisterForm({
 
   const submit = async () => {
     setSaving(true);
+    setBusy(true);
     setError(null);
     // Fecha elegida + hora actual: así los movimientos del mismo día
     // conservan el orden en que se registraron.
@@ -379,6 +412,12 @@ export function RegisterForm({
             ? "Ingreso registrado"
             : "Transferencia registrada"
       );
+      if (inDrawer) {
+        // En el panel no se navega: la página de debajo ya llega
+        // actualizada con la respuesta de la action.
+        close();
+        return;
+      }
       // Tras guardar se vuelve al detalle de la cuenta afectada (en
       // transferencias, la de origen), no al Inicio. Diferido: navegar en
       // el mismo tick en que resuelve la action hace que Next descarte su
@@ -387,6 +426,7 @@ export function RegisterForm({
       setTimeout(() => router.push(`/cuentas/${accountId}`), 0);
     } else {
       setSaving(false);
+      setBusy(false);
       setError(result.error);
     }
   };
@@ -432,14 +472,8 @@ export function RegisterForm({
   //  - el label del monto EMPIEZA por «Monto» y su <Input> va ANTES del
   //    selector de moneda (el primer control del label es el que se rellena);
   //  - «Guardar» es el único control de la pantalla con ese texto.
-  const form = (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-    >
+  const fields = (
+    <>
       <div className="flex flex-col gap-1.5">
         <Segmented
           layout="fill"
@@ -451,14 +485,9 @@ export function RegisterForm({
         {!canTransfer && (
           <p className="text-xs text-muted">
             Para transferir necesitas al menos dos cuentas.{" "}
-            {/* La cuenta se crea en un drawer de /cuentas (no hay página
-                /cuentas/nueva). */}
-            <Link
-              href={panelHref("/cuentas", "nueva-cuenta")}
-              className="font-semibold text-brand-ink hover:text-brand-mid"
-            >
+            <NewAccountLink className="font-semibold text-brand-ink hover:text-brand-mid">
               Crear otra cuenta
-            </Link>
+            </NewAccountLink>
           </p>
         )}
       </div>
@@ -688,26 +717,48 @@ export function RegisterForm({
       </div>
 
       <FormError>{error}</FormError>
-
-      <Button
-        type="submit"
-        size="lg"
-        className="w-full"
-        disabled={
-          saving ||
-          !accountId ||
-          !amount.trim() ||
-          (crossCurrencyOp && !rate.trim()) ||
-          (mode === "transferencia" &&
-            (!counterAccountId || (crossCurrency && !counterAmount.trim()))) ||
-          !originBreakdownOk ||
-          !destBreakdownOk
-        }
-      >
-        {saving ? "Guardando…" : "Guardar"}
-      </Button>
-    </form>
+    </>
   );
 
-  return <Card>{form}</Card>;
+  const submitButton = (
+    <Button
+      type="submit"
+      size="lg"
+      className="w-full"
+      disabled={
+        saving ||
+        !accountId ||
+        !amount.trim() ||
+        (crossCurrencyOp && !rate.trim()) ||
+        (mode === "transferencia" &&
+          (!counterAccountId || (crossCurrency && !counterAmount.trim()))) ||
+        !originBreakdownOk ||
+        !destBreakdownOk
+      }
+    >
+      {saving ? "Guardando…" : "Guardar"}
+    </Button>
+  );
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void submit();
+  };
+
+  if (inDrawer) {
+    return (
+      <form className={FORM_DRAWER_FORM} onSubmit={onSubmit}>
+        <FormDrawerBody>{fields}</FormDrawerBody>
+        <FormDrawerFooter>{submitButton}</FormDrawerFooter>
+      </form>
+    );
+  }
+  return (
+    <Card>
+      <form className="flex flex-col gap-4" onSubmit={onSubmit}>
+        {fields}
+        {submitButton}
+      </form>
+    </Card>
+  );
 }

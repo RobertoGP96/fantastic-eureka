@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Download, History } from "lucide-react";
+import { RegisterTrigger } from "@/components/register-trigger";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
 import { SectionHeader } from "@/components/section-header";
@@ -209,8 +210,11 @@ export default async function MovimientosPage({
         icon={History}
         title="Sin movimientos"
         description="No hay movimientos con estos filtros. Prueba otro período o registra uno nuevo."
-        ctaLabel="Registrar"
-        ctaHref="/registrar"
+        cta={
+          <RegisterTrigger className={buttonVariants()}>
+            Registrar
+          </RegisterTrigger>
+        }
       />
     ) : (
       <>
