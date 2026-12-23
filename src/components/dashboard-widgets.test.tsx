@@ -10,6 +10,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+// «Registrar aquí» abre el panel de registro (usePanel usa el router).
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
 vi.mock("@/lib/db", () => ({
   prisma: { transaction: { findMany: mocks.transactionFindMany } },
 }));

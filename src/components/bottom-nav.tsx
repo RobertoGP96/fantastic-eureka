@@ -10,6 +10,7 @@ import {
   Menu,
   type LucideIcon,
 } from "lucide-react";
+import { RegisterTrigger } from "@/components/register-trigger";
 
 interface NavItem {
   href: string;
@@ -98,13 +99,12 @@ export function BottomNav() {
         {LEFT.map((item) => (
           <NavLink key={item.href} item={item} pathname={pathname} />
         ))}
-        <Link
-          href="/registrar"
+        <RegisterTrigger
           aria-label="Registrar movimiento"
           className="flex size-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card focus-visible:outline-none active:bg-primary-hover"
         >
           <Plus className="h-6 w-6" strokeWidth={2.2} />
-        </Link>
+        </RegisterTrigger>
         {RIGHT.map((item) => (
           <NavLink key={item.href} item={item} pathname={pathname} />
         ))}

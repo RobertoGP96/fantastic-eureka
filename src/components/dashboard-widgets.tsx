@@ -20,6 +20,7 @@ import { activityMapData, incomeCardData } from "@/lib/metrics";
 import type { BaseCurrencyInfo } from "@/lib/metrics-core";
 import { toTxRow } from "@/lib/tx-rows";
 import { cn } from "@/lib/utils";
+import { RegisterTrigger } from "@/components/register-trigger";
 import { ActivityMapCard } from "@/components/activity-map";
 import { EmptyState } from "@/components/empty-state";
 import { TxList } from "@/components/tx-list";
@@ -211,13 +212,13 @@ export async function AccountCardWidget({
                 {fmtMinor(account.balanceMinor, account.currency)}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Link
-                  href={`/registrar?cuenta=${account.id}`}
+                <RegisterTrigger
+                  accountId={account.id}
                   className={buttonVariants({ variant: "chip", size: "sm" })}
                 >
                   <Plus className="size-3.5" />
                   Registrar aquí
-                </Link>
+                </RegisterTrigger>
                 <Link
                   href={`/cuentas/${account.id}`}
                   className={buttonVariants({ variant: "ghost", size: "sm" })}

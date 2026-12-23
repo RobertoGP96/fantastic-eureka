@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Banknote, ChevronRight, History, Plus } from "lucide-react";
+import { RegisterTrigger } from "@/components/register-trigger";
 import { AccountActivityChart } from "@/components/account-activity-chart";
 import { AccountEditForm } from "@/components/account-edit-form";
 import {
@@ -225,13 +226,13 @@ export default async function CuentaDetallePage({
                   Arqueo
                 </Link>
               )}
-              <Link
-                href={`/registrar?cuenta=${account.id}`}
+              <RegisterTrigger
+                accountId={account.id}
                 className={buttonVariants({ size: "sm" })}
               >
                 <Plus className={ACTION_ICON} />
                 Registrar
-              </Link>
+              </RegisterTrigger>
             </>
           )
         }

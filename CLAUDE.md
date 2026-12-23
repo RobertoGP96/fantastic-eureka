@@ -443,9 +443,20 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   de categoría son texto, NO enlaces (los E2E cuentan los enlaces de la
   página). Si la cuenta o categoría del filtro está archivada/oculta, sigue
   en las opciones como «Nombre (archivada)» / «Nombre (oculta)».
-- **`/registrar`**: sin cuentas, la PÁGINA pinta un `EmptyState` (no monta
-  `RegisterForm`) cuyo CTA es `panelHref("/cuentas", "nueva-cuenta")`. Con
-  menos de dos cuentas «Transferencia» sale deshabilitada
+- **Registrar un movimiento**: todos los accesos (Inicio, detalle de cuenta,
+  gadget de cuenta, «+» móvil, vacío de `/movimientos`) son `RegisterTrigger`
+  (`src/components/register-trigger.tsx`), que abre `RegisterForm`
+  (`src/components/register-form.tsx`) sin salir de la página: popover
+  anclado al botón en md+ y hoja inferior en móvil. No enlazar a
+  `/registrar` con un `<Link>` suelto. Al guardar en el panel se cierra y NO
+  navega. Las opciones se piden al abrir con `GET /api/registrar`
+  (`loadRegisterOptions`), un GET y no una action porque abrir apila una
+  entrada en el historial (ver «Historial y server actions»). El acceso
+  sigue siendo un enlace: con Ctrl o ya en `/registrar` va a la PÁGINA, que
+  se conserva para enlaces directos y al guardar va al detalle de la cuenta.
+  Lógica pura en `src/lib/register-core.ts`. Sin cuentas se pinta
+  `NoAccountsYet` (no `RegisterForm`), cuyo CTA lleva al drawer «Nueva
+  cuenta» de `/cuentas`. Con menos de dos cuentas «Transferencia» sale deshabilitada
   (`MODES_SINGLE_ACCOUNT`) y `?tipo=transferencia` cae a gasto. La flecha
   atrás vuelve a `/cuentas/<id>` si `?cuenta=` es una cuenta activa válida.
 - **Detalle de movimiento**: `/movimientos/[id]` (todas las filas de
@@ -714,7 +725,11 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   archivo exporta `ROW_LINK` (hover + anillo de foco hacia dentro) para las
   filas-enlace de una lista.
 - **Drawers**: TODO formulario corto vive en un drawer — hoja inferior
-  deslizable en móvil, panel lateral derecho en md+ — salvo `/registrar`,
+  deslizable en móvil, panel lateral derecho en md+ — salvo el alta de
+  movimientos (`FormPopover`, `src/components/form-popover.tsx`: popover
+  modal junto al botón en md+ y `FormDrawer` en móvil, con el mismo contexto
+  `useFormDrawer`; el lado lo elige `popoverSide`,
+  `src/lib/popover-side.ts`),
   el arqueo `/conteo/[id]` y la edición de movimiento, que siguen siendo
   páginas. Piezas: `src/components/ui/drawer.tsx` (vaul) →
   `src/components/form-drawer.tsx` (`FormDrawer` controlado por estado,
@@ -879,7 +894,7 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   sidebar NO lleva botón ni entrada «Registrar»: se quitó a petición del
   usuario (2026-11-27) y está PROHIBIDO volver a añadirlo, ni fijo arriba ni
   como ítem de un grupo (lo vigila `app-sidebar.test.tsx`). En escritorio se
-  llega a /registrar por los accesos rápidos de Inicio (Gasto / Ingreso /
+  registra por los accesos rápidos de Inicio (Gasto / Ingreso /
   Transferir) y el botón «Registrar» del detalle de cuenta. Móvil =
   `bottom-nav.tsx` (plana, «+» al centro). El layout de `(app)` monta
   SidebarProvider + SidebarInset (que es
@@ -1008,8 +1023,9 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   conservan labels, placeholders y nombres de botón. Contactos no tiene
   ruta `/nuevo`: `e2e/contactos.spec.ts` entra por
   `/contactos#panel=nuevo-contacto` (con la lista vacía «Nuevo contacto»
-  existe dos veces) y acota a `getByRole("dialog", { name })`. Seis specs:
-  cuenta nueva, registrar gasto, arqueo, deuda con plan, mensualidad suelta
+  existe dos veces) y acota a `getByRole("dialog", { name })`. Siete specs:
+  cuenta nueva, registrar gasto, panel de registro (`e2e/registrar-panel.spec.ts`),
+  arqueo, deuda con plan, mensualidad suelta
   que pago (`e2e/mensualidad.spec.ts`) y contactos (dos tests). TODOS, y
   `auth.setup.ts`, importan `test`/`expect` de `e2e/fixtures.ts` (un spec
   nuevo también; `helpers.ts` conserva su import solo de tipos de

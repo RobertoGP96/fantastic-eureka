@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Wand2 } from "lucide-react";
+import { FormDrawerContext } from "@/components/form-drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,6 +16,7 @@ import {
   type SuggestibleDenomination,
 } from "@/lib/counting";
 import { fmtMinor, type DisplayCurrency } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export interface BreakdownDenomination extends CounterDenomination {
   /** Stock derivado de la caja (solo informativo/sugerencias en salidas). */
@@ -49,6 +51,8 @@ export function DenominationBreakdownField({
   /** true = el formulario copia el total del desglose al campo de monto. */
   drivesAmount?: boolean;
 }) {
+  // El margen que compensa el sangrado: 20 px en la hoja, 16 en una tarjeta.
+  const inDrawer = useContext(FormDrawerContext) !== null;
   const [suggestError, setSuggestError] = useState<string | null>(null);
 
   const totalMinor = countedTotalMinor(denominations, quantities);
@@ -91,7 +95,12 @@ export function DenominationBreakdownField({
     // p-4 de la <Card> que lo contiene y la lista pierde su marco lateral.
     // Con panel + lista + fila anidados, a 375 px quedaban ~70 px para la
     // denominación y el «quedan N» de las salidas se cortaba.
-    <div className="flex flex-col gap-2.5 rounded-xl bg-subtle p-3.5 max-sm:-mx-4 max-sm:rounded-none max-sm:border-y max-sm:border-line max-sm:px-0">
+    <div
+      className={cn(
+        "flex flex-col gap-2.5 rounded-xl bg-subtle p-3.5 max-sm:rounded-none max-sm:border-y max-sm:border-line max-sm:px-0",
+        inDrawer ? "max-sm:-mx-5" : "max-sm:-mx-4"
+      )}
+    >
       {/* flex-wrap: si no caben en una línea, el botón baja bajo el título
           en vez de estrujarlo. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 max-sm:px-4">
