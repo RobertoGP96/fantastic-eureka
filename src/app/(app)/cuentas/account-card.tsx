@@ -28,6 +28,9 @@ export function AccountCard({ account }: { account: AccountWithBalance }) {
           <span className="truncate text-sm font-medium text-heading">
             {account.name}
           </span>
+          {account.excludeFromTotals && (
+            <Badge className="flex-none">Control</Badge>
+          )}
           {account.archived && <Badge className="flex-none">Archivada</Badge>}
         </div>
         <div className="truncate text-xs text-muted">

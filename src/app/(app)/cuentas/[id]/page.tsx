@@ -262,6 +262,11 @@ export default async function CuentaDetallePage({
               value={balance.amount}
               unit={balance.code}
               tone={balanceMinor < 0 ? "danger" : "default"}
+              hint={
+                account.excludeFromTotals
+                  ? "Cuenta de control: no suma en tus totales generales"
+                  : undefined
+              }
               className="order-first min-w-0 @4xl/main:order-none"
             />
 
@@ -349,6 +354,7 @@ export default async function CuentaDetallePage({
                   </div>
                   <div className="truncate text-xs text-muted">
                     {account.group?.name ?? "Sin grupo"}
+                    {account.excludeFromTotals && " · Cuenta de control"}
                   </div>
                 </div>
               </div>
@@ -377,6 +383,7 @@ export default async function CuentaDetallePage({
           name={account.name}
           icon={account.icon}
           groupId={account.groupId}
+          excludeFromTotals={account.excludeFromTotals}
           groups={groups}
         />
       </PanelDrawer>

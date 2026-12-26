@@ -13,6 +13,7 @@ import { Card } from "@/components/ui/card";
 import { requireSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { latestRatesByCurrency } from "@/lib/balances";
+import { COUNTED_TX_WHERE } from "@/lib/balances-core";
 import { toTxRow } from "@/lib/tx-rows";
 import { fmtMinor, fmtMinorParts } from "@/lib/format";
 import { convertMinor } from "@/lib/money";
@@ -52,7 +53,7 @@ export default async function MovimientosPage({
     prisma.transaction.findMany({
       where,
       include: {
-        account: { select: { name: true } },
+        account: { select: { name: true, excludeFromTotals: true } },
         counterAccount: {
           select: {
             name: true,
@@ -68,10 +69,17 @@ export default async function MovimientosPage({
     }),
     prisma.transaction.count({ where }),
     // Totales sobre TODO el filtro, no sobre las filas listadas: con más de
-    // 200 movimientos los totales se quedaban cortos sin avisar.
+    // 200 movimientos los totales se quedaban cortos sin avisar. Las cuentas
+    // de control no cuentan, salvo que se esté filtrando por una cuenta.
     prisma.transaction.groupBy({
       by: ["kind", "currencyId", "categoryId"],
-      where: { AND: [where, { kind: { in: ["INCOME", "EXPENSE"] } }] },
+      where: {
+        AND: [
+          where,
+          { kind: { in: ["INCOME", "EXPENSE"] } },
+          ...(filters.cuenta ? [] : [COUNTED_TX_WHERE]),
+        ],
+      },
       _sum: { amountMinor: true },
     }),
     // Las activas y, si el filtro apunta a una archivada (se llega desde su
@@ -150,6 +158,15 @@ export default async function MovimientosPage({
     }
   }
   const netMinor = incomeMinor - expenseMinor;
+  // La lista sí trae los movimientos de las cuentas de control: si hay alguno
+  // a la vista se avisa de que las cifras de arriba no lo suman.
+  const listsUncounted =
+    !filters.cuenta &&
+    transactions.some(
+      (tx) =>
+        tx.account.excludeFromTotals &&
+        (tx.kind === "INCOME" || tx.kind === "EXPENSE")
+    );
   // Mismo prefijo que el saldo consolidado de Inicio y /cuentas.
   const approx = converted ? "≈ " : "";
 
@@ -281,6 +298,13 @@ export default async function MovimientosPage({
               className="col-span-2 @2xl/main:col-span-1"
             />
           </StatGrid>
+        )}
+
+        {listsUncounted && (
+          <p className="text-xs text-muted">
+            Los ingresos y gastos de tus cuentas de control aparecen en la
+            lista, pero no suman en los totales.
+          </p>
         )}
 
         {/* El aviso califica los totales: va pegado a ellos, no al pie. */}

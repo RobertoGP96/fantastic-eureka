@@ -8,6 +8,7 @@ import {
   type ActivityMap,
 } from "@/lib/activity-map";
 import { latestRatesByCurrency } from "@/lib/balances";
+import { COUNTED_TX_WHERE } from "@/lib/balances-core";
 import { openDebtsOverview } from "@/lib/debts";
 import { convertMinor } from "@/lib/money";
 import {
@@ -31,7 +32,10 @@ export interface DashboardMetrics {
   missingRates: Set<string>;
 }
 
-/** Métricas del dashboard convertidas a la moneda base (últimos `months` meses). */
+/**
+ * Métricas del dashboard convertidas a la moneda base (últimos `months`
+ * meses). Las cuentas de control no entran en ingresos, gastos ni categorías.
+ */
 export async function dashboardMetrics(
   userId: string,
   base: BaseCurrencyInfo & { code: string },
@@ -47,6 +51,7 @@ export async function dashboardMetrics(
     prisma.transaction.findMany({
       where: {
         userId,
+        ...COUNTED_TX_WHERE,
         kind: { in: ["INCOME", "EXPENSE"] },
         occurredAt: { gte: rangeStart },
       },
@@ -137,7 +142,8 @@ export interface IncomeCardData {
 /**
  * Datos del gadget «Resumen de ingresos»: series día/semana/mes de ingresos
  * y gastos. Con `accountId` se limita a esa cuenta y los montos van en su
- * moneda (sin conversión); sin cuenta se agregan todas convertidas a base.
+ * moneda (sin conversión); sin cuenta se agregan todas convertidas a base,
+ * menos las de control (una de ellas elegida a mano sí muestra lo suyo).
  * Devuelve null si la cuenta no existe (o es ajena) o si falta la base.
  */
 export async function incomeCardData(
@@ -189,6 +195,7 @@ export async function incomeCardData(
     prisma.transaction.findMany({
       where: {
         userId,
+        ...COUNTED_TX_WHERE,
         kind: { in: ["INCOME", "EXPENSE"] },
         occurredAt: { gte: rangeStart },
       },

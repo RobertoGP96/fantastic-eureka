@@ -17,6 +17,7 @@ import {
   FormDrawerFooter,
   useFormDrawer,
 } from "@/components/form-drawer";
+import { ControlAccountField } from "@/components/control-account-field";
 import { Field, FormError } from "@/components/form-field";
 import { IconPicker } from "@/components/icon-picker";
 import {
@@ -30,22 +31,24 @@ import { useUI } from "@/lib/ui-store";
 const NO_GROUP = "__none__";
 
 /**
- * Edición de una cuenta en un solo formulario: nombre, icono y grupo (antes
- * eran tres tarjetas del detalle que guardaban cada una por su lado). Solo
- * se envía lo que cambió; si una parte falla, lo ya guardado se conserva y
- * el aviso dice cuál falló.
+ * Edición de una cuenta en un solo formulario: nombre, icono, grupo y si es
+ * de control (antes eran tres tarjetas del detalle que guardaban cada una por
+ * su lado). Solo se envía lo que cambió; si una parte falla, lo ya guardado se
+ * conserva y el aviso dice cuál falló.
  */
 export function AccountEditForm({
   accountId,
   name: initialName,
   icon: initialIcon,
   groupId: initialGroupId,
+  excludeFromTotals: initialExclude,
   groups,
 }: {
   accountId: string;
   name: string;
   icon: string | null;
   groupId: string | null;
+  excludeFromTotals: boolean;
   groups: AccountGroupOption[];
 }) {
   const { showToast } = useUI();
@@ -53,6 +56,7 @@ export function AccountEditForm({
   const [name, setName] = useState(initialName);
   const [icon, setIcon] = useState<string | null>(initialIcon);
   const [groupId, setGroupId] = useState(initialGroupId ?? NO_GROUP);
+  const [excludeFromTotals, setExcludeFromTotals] = useState(initialExclude);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -60,7 +64,8 @@ export function AccountEditForm({
   const nameChanged = name.trim() !== initialName;
   const iconChanged = icon !== initialIcon;
   const groupChanged = nextGroupId !== initialGroupId;
-  const dirty = nameChanged || iconChanged || groupChanged;
+  const excludeChanged = excludeFromTotals !== initialExclude;
+  const dirty = nameChanged || iconChanged || groupChanged || excludeChanged;
 
   const submit = async () => {
     setSaving(true);
@@ -73,9 +78,13 @@ export function AccountEditForm({
       setError(message);
     };
 
-    if (nameChanged) {
+    if (nameChanged || excludeChanged) {
       const result = await runAction(() =>
-        updateAccount({ id: accountId, name })
+        updateAccount({
+          id: accountId,
+          name,
+          ...(excludeChanged ? { excludeFromTotals } : {}),
+        })
       );
       if (!result.success) return fail(result.error);
     }
@@ -141,6 +150,11 @@ export function AccountEditForm({
             </Select>
           </Field>
         )}
+
+        <ControlAccountField
+          checked={excludeFromTotals}
+          onChange={setExcludeFromTotals}
+        />
 
         <FormError>{error}</FormError>
       </FormDrawerBody>

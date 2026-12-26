@@ -34,7 +34,11 @@ import {
   latestRatesByCurrency,
   listAccountsWithBalances,
 } from "@/lib/balances";
-import { consolidatedTotalMinor } from "@/lib/balances-core";
+import {
+  consolidatedTotalMinor,
+  controlAccountsHint,
+  countedAccounts,
+} from "@/lib/balances-core";
 import { buildFlowKpis } from "@/lib/dashboard-kpis";
 import {
   packDashboardRows,
@@ -220,9 +224,12 @@ export default async function HomePage() {
 
   // KPIs: saldo consolidado + flujo del mes (ingresos, gastos, neto).
   const flow = metrics ? buildFlowKpis(metrics.series) : null;
-  const total = base ? consolidatedTotalMinor(accounts, base, rates) : null;
+  // Las cuentas de control se listan, pero no suman en el saldo total.
+  const counted = countedAccounts(accounts);
+  const controlHint = controlAccountsHint(accounts);
+  const total = base ? consolidatedTotalMinor(counted, base, rates) : null;
   const onlyBase = base
-    ? accounts.every((a) => a.currency.id === base.id)
+    ? counted.every((a) => a.currency.id === base.id)
     : true;
   const deltaHint = flow?.previousLabel ? `vs. ${flow.previousLabel}` : null;
 
@@ -491,6 +498,7 @@ export default async function HomePage() {
                     {ACCOUNT_TYPE_LABELS[account.type as AccountType] ??
                       account.type}{" "}
                     · {account.currency.code}
+                    {account.excludeFromTotals && " · De control"}
                   </div>
                 </div>
                 <div
@@ -659,8 +667,12 @@ export default async function HomePage() {
                         Por pagar {fmtMinor(metrics.payableMinor, base)}
                       </span>
                     )}
+                    {controlHint && (
+                      <span className="block">{controlHint}</span>
+                    )}
                   </>
                 ) : (
+                  controlHint ??
                   `${accounts.length} ${accounts.length === 1 ? "cuenta" : "cuentas"}`
                 )
               }

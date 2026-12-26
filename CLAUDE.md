@@ -271,6 +271,19 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   usada en el grupo (`totalsByCurrency` en `balances-core.ts`, con tests) —
   los chips se omiten solo si el grupo entero está en la base, y se muestran
   aunque falte alguna tasa (el consolidado sí desaparece sin tasa).
+- **Cuentas de control** (`Account.excludeFromTotals`, por defecto false;
+  casilla `src/components/control-account-field.tsx` en el alta y en «Editar
+  cuenta»): llevan su saldo e historial como cualquiera, pero NO cuentan en
+  los totales generales: saldo total y «Por moneda» (Inicio, `/cuentas`,
+  gadget de totales), ingresos/gastos/neto, serie mensual, top de categorías,
+  «Resumen de ingresos» sin cuenta y totales de `/movimientos`. SÍ cuentan al
+  mirar esa cuenta en concreto (su detalle, `/movimientos?cuenta=`, gadget con
+  `accountId`). Toda cifra general NUEVA debe filtrar con `countedAccounts` o
+  `COUNTED_TX_WHERE` (`balances-core.ts`, con tests). El subtotal de un grupo
+  también las omite, salvo que el grupo sea solo de control
+  (`groupSubtotalAccounts`). Las transferencias nunca son ingreso ni gasto:
+  pasar dinero a una de control baja el saldo total. Siguen apareciendo en las
+  listas, el CSV y el mapa de actividad; deudas y mensualidades no cambian.
 - **Tipos de cuenta**: CASH | CASH_BOX | BANK | DIGITAL (`domain.ts`).
   CASH_BOX («Caja (denominaciones)») es como CASH pero su detalle muestra
   «Denominaciones en caja» (`src/components/denomination-availability.tsx`).
@@ -333,7 +346,8 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
 - **Editar/eliminar cuentas**: en el detalle,
   `src/components/account-manage.tsx` (archivar/activar y eliminar con
   `ConfirmDrawer` que avisa del borrado del historial) y el drawer «Editar
-  cuenta» (`account-edit-form.tsx`: nombre, icono y grupo en un solo
+  cuenta» (`account-edit-form.tsx`: nombre, icono, grupo y «Cuenta de
+  control» en un solo
   formulario que envía solo lo que cambió). Archivar/activar usa
   `useRefresh` (el botón sigue deshabilitado hasta pintar la página
   refrescada); una cuenta archivada abre con `ArchivedAccountNotice`
