@@ -17,6 +17,7 @@ import {
   FormDrawerFooter,
   useFormDrawer,
 } from "@/components/form-drawer";
+import { ControlAccountField } from "@/components/control-account-field";
 import { Field, FormError } from "@/components/form-field";
 import { IconPicker } from "@/components/icon-picker";
 import { createAccount } from "@/app/actions/account-actions";
@@ -84,6 +85,7 @@ export function AccountForm({
   const [groupId, setGroupId] = useState(NO_GROUP);
   const [icon, setIcon] = useState<string | null>(null);
   const [initialAmount, setInitialAmount] = useState("");
+  const [excludeFromTotals, setExcludeFromTotals] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -122,6 +124,7 @@ export function AccountForm({
         initialAmount: initialAmount.trim() || undefined,
         groupId: groupId === NO_GROUP ? undefined : groupId,
         icon: icon ?? undefined,
+        excludeFromTotals,
       })
     );
     if (result.success) {
@@ -221,6 +224,11 @@ export function AccountForm({
             placeholder="0"
           />
         </Field>
+
+        <ControlAccountField
+          checked={excludeFromTotals}
+          onChange={setExcludeFromTotals}
+        />
 
         {/* Lo opcional y decorativo va tras los campos que definen la cuenta
             (antes la rejilla de 24 iconos los empujaba drawer abajo). */}

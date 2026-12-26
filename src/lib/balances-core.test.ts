@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   balancesFromGroups,
   consolidatedTotalMinor,
+  controlAccountsHint,
+  countedAccounts,
+  groupSubtotalAccounts,
   signedKindMinor,
   totalsByCurrency,
 } from "./balances-core";
@@ -153,5 +156,30 @@ describe("balancesFromGroups", () => {
         []
       )
     ).toThrow(/desconocido/i);
+  });
+});
+
+describe("cuentas de control", () => {
+  const own = { id: "a", excludeFromTotals: false };
+  const control = { id: "b", excludeFromTotals: true };
+
+  it("no entran en los totales generales", () => {
+    expect(countedAccounts([own, control])).toEqual([own]);
+    expect(countedAccounts([control])).toEqual([]);
+  });
+
+  it("el subtotal de un grupo las omite, salvo si todas lo son", () => {
+    expect(groupSubtotalAccounts([own, control])).toEqual([own]);
+    expect(groupSubtotalAccounts([control])).toEqual([control]);
+  });
+
+  it("el aviso cuenta solo las de control y calla si no hay", () => {
+    expect(controlAccountsHint([own])).toBeNull();
+    expect(controlAccountsHint([own, control])).toBe(
+      "Sin contar 1 cuenta de control"
+    );
+    expect(controlAccountsHint([control, own, control])).toBe(
+      "Sin contar 2 cuentas de control"
+    );
   });
 });

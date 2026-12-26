@@ -30,6 +30,45 @@ export function signedKindMinor(kind: string, sumMinor: number): number {
 }
 
 /**
+ * Filtro de Prisma para los totales GENERALES de ingresos y gastos: deja
+ * fuera los movimientos de las cuentas de control. No usarlo cuando el
+ * usuario mira una cuenta concreta: ahí sus movimientos sí cuentan.
+ */
+export const COUNTED_TX_WHERE = {
+  account: { excludeFromTotals: false },
+} as const;
+
+/** Cuentas que suman en los totales generales (todas menos las de control). */
+export function countedAccounts<A extends { excludeFromTotals: boolean }>(
+  accounts: readonly A[]
+): A[] {
+  return accounts.filter((account) => !account.excludeFromTotals);
+}
+
+/**
+ * Cuentas que suman en el subtotal de un grupo: las mismas que en el total
+ * general, salvo que el grupo sea SOLO de control; ahí un subtotal de 0 no
+ * diría nada y se suman todas.
+ */
+export function groupSubtotalAccounts<A extends { excludeFromTotals: boolean }>(
+  accounts: readonly A[]
+): A[] {
+  const counted = countedAccounts(accounts);
+  return counted.length > 0 ? counted : [...accounts];
+}
+
+/** «Sin contar 2 cuentas de control»; null si no hay ninguna. */
+export function controlAccountsHint(
+  accounts: readonly { excludeFromTotals: boolean }[]
+): string | null {
+  const count = accounts.length - countedAccounts(accounts).length;
+  if (count === 0) return null;
+  return `Sin contar ${count} ${
+    count === 1 ? "cuenta" : "cuentas"
+  } de control`;
+}
+
+/**
  * Saldo por cuenta a partir de sumas agrupadas (groupBy) en vez de leer el
  * libro mayor fila a fila: `own` son las sumas por cuenta+kind y `incoming`
  * las transferencias entrantes agregadas por cuenta destino.

@@ -43,6 +43,8 @@ export interface AccountWithBalance {
   type: string;
   icon: string | null;
   archived: boolean;
+  /** «Cuenta de control»: no suma en los totales generales. */
+  excludeFromTotals: boolean;
   currency: {
     id: string;
     code: string;
@@ -109,6 +111,7 @@ export async function listAccountsWithBalances(
     type: account.type,
     icon: account.icon,
     archived: account.archived,
+    excludeFromTotals: account.excludeFromTotals,
     currency: {
       id: account.currency.id,
       code: account.currency.code,

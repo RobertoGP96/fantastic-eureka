@@ -73,19 +73,21 @@ model AccountGroup {
 }
 
 model Account {
-  id         String        @id @default(cuid())
-  updatedAt  DateTime      @default(now()) @updatedAt // sync móvil: pull incremental
-  userId     String
-  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name       String
-  type       String // CASH | CASH_BOX | BANK | DIGITAL
-  currencyId String
-  currency   Currency      @relation(fields: [currencyId], references: [id])
-  groupId    String?
-  group      AccountGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
-  icon       String?
-  archived   Boolean       @default(false)
-  createdAt  DateTime      @default(now())
+  id                String        @id @default(cuid())
+  updatedAt         DateTime      @default(now()) @updatedAt // sync móvil: pull incremental
+  userId            String
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name              String
+  type              String // CASH | CASH_BOX | BANK | DIGITAL
+  currencyId        String
+  currency          Currency      @relation(fields: [currencyId], references: [id])
+  groupId           String?
+  group             AccountGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  icon              String?
+  archived          Boolean       @default(false)
+  // «Cuenta de control»: fuera del saldo total y de los ingresos/gastos generales
+  excludeFromTotals Boolean       @default(false)
+  createdAt         DateTime      @default(now())
 
   transactions        Transaction[]             @relation("AccountTx")
   counterTransactions Transaction[]             @relation("CounterAccountTx")

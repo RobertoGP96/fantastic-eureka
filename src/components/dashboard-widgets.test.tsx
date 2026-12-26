@@ -47,6 +47,7 @@ const account = (over: Partial<AccountWithBalance> = {}): AccountWithBalance => 
   type: "CASH",
   icon: null,
   archived: false,
+  excludeFromTotals: false,
   currency: CUP,
   group: null,
   balanceMinor: 4750,
@@ -213,6 +214,18 @@ describe("gadgets que ya existían", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("1 250 CUP")).toBeInTheDocument();
     expect(screen.getByText("-12.50 USD").className).toContain("text-danger");
+  });
+
+  it("totales por moneda: las cuentas de control no suman", () => {
+    render(
+      <CurrencyTotalsWidget
+        accounts={[
+          account({ balanceMinor: 1000 }),
+          account({ id: "a2", balanceMinor: 250, excludeFromTotals: true }),
+        ]}
+      />
+    );
+    expect(screen.getByText("1 000 CUP")).toBeInTheDocument();
   });
 
   it("tasa: con una moneda oculta o eliminada lo explica", () => {

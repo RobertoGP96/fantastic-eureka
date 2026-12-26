@@ -20,7 +20,13 @@ import {
   listAccountsWithBalances,
   type AccountWithBalance,
 } from "@/lib/balances";
-import { consolidatedTotalMinor, totalsByCurrency } from "@/lib/balances-core";
+import {
+  consolidatedTotalMinor,
+  controlAccountsHint,
+  countedAccounts,
+  groupSubtotalAccounts,
+  totalsByCurrency,
+} from "@/lib/balances-core";
 import { fmtMinor, fmtMinorParts } from "@/lib/format";
 import { AccountCard } from "./account-card";
 
@@ -106,7 +112,11 @@ export default async function CuentasPage() {
   // (un total parcial engaña).
   if (base) {
     for (const section of visible) {
-      const total = consolidatedTotalMinor(section.accounts, base, rates);
+      const total = consolidatedTotalMinor(
+        groupSubtotalAccounts(section.accounts),
+        base,
+        rates
+      );
       section.subtotalMinor = total.complete ? total.totalMinor : null;
     }
   }
@@ -114,14 +124,17 @@ export default async function CuentasPage() {
   // Cifras clave de la pantalla, sobre lo que ya está cargado (sin consultas
   // nuevas): el saldo consolidado en la base —con el mismo criterio que
   // Inicio: «—» si falta una tasa— y el total de cada moneda sin convertir.
-  const total = base ? consolidatedTotalMinor(accounts, base, rates) : null;
+  // Las cuentas de control se listan, pero no suman en ninguna de las dos.
+  const counted = countedAccounts(accounts);
+  const controlHint = controlAccountsHint(accounts);
+  const total = base ? consolidatedTotalMinor(counted, base, rates) : null;
   const totalParts =
     base && total ? fmtMinorParts(total.totalMinor, base) : null;
   const onlyBase = base
-    ? accounts.every((account) => account.currency.id === base.id)
+    ? counted.every((account) => account.currency.id === base.id)
     : false;
   // La base primero; el resto, en el orden en que aparecen las cuentas.
-  const currencyTotals = totalsByCurrency(accounts)
+  const currencyTotals = totalsByCurrency(counted)
     .map((entry) => ({
       amountMinor: entry.totalMinor,
       currency: entry.currency,
@@ -231,8 +244,9 @@ export default async function CuentasPage() {
                       ? "danger"
                       : "default"
                   }
-                  // Completo no lleva pie: el «≈» ya dice que es una
-                  // conversión y el desglose real va en la tarjeta de al lado.
+                  // Completo solo lleva pie si hay cuentas de control: el «≈»
+                  // ya dice que es una conversión y el desglose real va en la
+                  // tarjeta de al lado.
                   hint={
                     !total.complete ? (
                       <>
@@ -244,7 +258,9 @@ export default async function CuentasPage() {
                           registrar
                         </Link>
                       </>
-                    ) : undefined
+                    ) : (
+                      controlHint
+                    )
                   }
                 />
               )}
@@ -276,7 +292,9 @@ export default async function CuentasPage() {
               // visibles aunque falten tasas para el consolidado en base. Si el
               // grupo entero está en la base, el consolidado ya es exacto y las
               // insignias serían redundantes.
-              const groupTotals = totalsByCurrency(section.accounts);
+              const groupTotals = totalsByCurrency(
+                groupSubtotalAccounts(section.accounts)
+              );
               const groupOnlyBase =
                 groupTotals.length === 1 &&
                 groupTotals[0].currency.id === base?.id;

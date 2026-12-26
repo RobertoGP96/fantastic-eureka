@@ -85,6 +85,7 @@ export async function createAccount(
           currencyId: currency.id,
           groupId: parsed.data.groupId,
           icon: parsed.data.icon,
+          excludeFromTotals: parsed.data.excludeFromTotals ?? false,
           userId,
         },
       });
@@ -153,6 +154,10 @@ export async function updateAccount(
         ...(parsed.data.archived === undefined
           ? {}
           : { archived: parsed.data.archived }),
+        // Omitido = sin cambios: una app móvil anterior no lo manda.
+        ...(parsed.data.excludeFromTotals === undefined
+          ? {}
+          : { excludeFromTotals: parsed.data.excludeFromTotals }),
       },
     });
     return { success: true, data: { id: account.id } };

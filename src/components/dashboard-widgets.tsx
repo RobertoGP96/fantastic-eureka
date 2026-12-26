@@ -12,7 +12,7 @@ import {
 import { prisma } from "@/lib/db";
 import { getAccountIcon } from "@/lib/account-icons";
 import type { AccountWithBalance } from "@/lib/balances";
-import { totalsByCurrency } from "@/lib/balances-core";
+import { countedAccounts, totalsByCurrency } from "@/lib/balances-core";
 import type { DashboardWidget } from "@/lib/dashboard-prefs";
 import { ACCOUNT_TYPE_LABELS, type AccountType } from "@/lib/domain";
 import { fmtMinor, fmtRate } from "@/lib/format";
@@ -246,13 +246,16 @@ export async function AccountCardWidget({
   );
 }
 
-/** Suma de saldos por divisa, sin conversión (complementa el consolidado). */
+/**
+ * Suma de saldos por divisa, sin conversión (complementa el consolidado, y
+ * como él deja fuera las cuentas de control).
+ */
 export function CurrencyTotalsWidget({
   accounts,
 }: {
   accounts: AccountWithBalance[];
 }) {
-  const totals = totalsByCurrency(accounts);
+  const totals = totalsByCurrency(countedAccounts(accounts));
   if (totals.length === 0) {
     return (
       <WidgetPlaceholder

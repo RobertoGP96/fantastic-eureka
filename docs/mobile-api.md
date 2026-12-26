@@ -76,6 +76,9 @@ se usa.
   arqueo de `cashCounts` trae sus `lines`. El cliente **reemplaza entero** el
   desglose o las líneas de esa fila.
 - Los campos de cada fila son los de `prisma/schema.prisma`, sin `userId`.
+- Una cuenta con `excludeFromTotals: true` es «de control»: el cliente debe
+  dejarla fuera del saldo total y de los ingresos y gastos generales (sus
+  propios saldo e historial no cambian).
 - Guardar `nextCursor` solo después de aplicar el pull entero en una
   transacción local.
 
@@ -183,8 +186,8 @@ payload es **el id como cadena**, no un objeto.
 
 | `type` | Esquema del payload | `ids` que acepta |
 |---|---|---|
-| `account.create` | `createAccountSchema` | `id`, `initialTransactionId` (movimiento de saldo inicial, si el monto no es 0) |
-| `account.update` | `updateAccountSchema` | — |
+| `account.create` | `createAccountSchema` (`excludeFromTotals` opcional, por defecto `false`) | `id`, `initialTransactionId` (movimiento de saldo inicial, si el monto no es 0) |
+| `account.update` | `updateAccountSchema` (`archived` y `excludeFromTotals` opcionales: omitidos no cambian) | — |
 | `account.setIcon` | `accountIconSchema` | — |
 | `account.delete` | `idSchema` | — |
 | `group.create` | `groupSchema` | `id` |

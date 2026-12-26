@@ -63,6 +63,8 @@ export async function updateAccount(
     revalidatePath("/");
     revalidatePath("/cuentas");
     revalidatePath(`/cuentas/${result.data.id}`);
+    // Pasar a cuenta de control (o dejar de serlo) cambia sus totales.
+    revalidatePath("/movimientos");
     revalidateDebtFormHosts();
   }
   return result;

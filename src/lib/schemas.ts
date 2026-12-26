@@ -34,6 +34,8 @@ export const createAccountSchema = z.object({
   initialAmount: amountText.optional(),
   groupId: idSchema.optional(),
   icon: z.string().max(40).optional(),
+  // «Cuenta de control»: no cuenta en los totales generales.
+  excludeFromTotals: z.boolean().optional(),
 });
 
 export const accountIconSchema = z.object({
@@ -124,6 +126,7 @@ export const updateAccountSchema = z.object({
   id: idSchema,
   name: z.string().trim().min(1).max(60),
   archived: z.boolean().optional(),
+  excludeFromTotals: z.boolean().optional(),
 });
 
 // Desglose de denominaciones de un movimiento (cuentas CASH_BOX): solo
