@@ -44,7 +44,7 @@ export default async function AppLayout({
           <Separator orientation="vertical" className="h-4" />
           <AppBreadcrumb />
           <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-            <GlobalSearch shortcut className="w-full max-w-72" />
+            <GlobalSearch shortcut className="w-full max-w-56" />
             {/* Suspense: la consulta de cuotas no retrasa el layout ni el
                 esqueleto de carga. El layout no se re-renderiza al navegar:
                 la campana se refresca con cada acción que revalida y al

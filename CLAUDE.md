@@ -340,7 +340,10 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   acentos: por eso `accentVariants` prueba las grafías con tilde y «ñ», y
   `escapeLike` escapa `%` y `_` (Prisma no lo hace). Se pide por `POST
   /api/buscar` y no por server action (se cancela al seguir tecleando) ni por
-  GET (lo buscado no debe quedar en la URL).
+  GET (lo buscado no debe quedar en la URL). Aspecto compacto y minimalista
+  a petición del usuario (2026-12-28): relleno `subtle` sin borde, 32 px y
+  `max-w-56` con ratón (40 px y texto de 16 px en táctil), teselas de 28 px
+  y popover de 22rem; no volver al `Input` con borde de los formularios.
 - **Notificaciones de cuotas**: campana con las cuotas PENDING vencidas o
   que vencen en ≤7 días (`upcomingInstallments`, máx 8; contador ámbar, rojo
   si hay vencidas). `src/components/installment-notifications.tsx` (server) →
