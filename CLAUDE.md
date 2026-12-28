@@ -974,8 +974,11 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   monta un drawer de verdad mockea `@/components/form-drawer` y/o
   `@/components/confirm-drawer` (vaul necesita `matchMedia`, que jsdom no
   trae) — también todo test que renderice `SettleInstallment`, directo o
-  vía `PlanCard`; los menús de Radix piden polyfill de `ResizeObserver` y
-  `scrollIntoView` y se abren con teclado (foco + Enter).
+  vía `PlanCard`. Para probar un `ConfirmDrawer` REAL basta doblar el
+  drawer que lo aloja: `vi.mock("@/components/form-drawer", () =>
+  import("@/test/form-drawer-double"))`. Los menús de Radix piden polyfill
+  de `ResizeObserver` y `scrollIntoView` y se abren con teclado (foco +
+  Enter).
 - Tests con refresco de página: `createRouterDouble()`
   (`src/test/router-double.tsx`) da `{refresh, Page, settle({changed})}` —
   el mock de `router.refresh` se enchufa a `router.refresh`, el formulario
