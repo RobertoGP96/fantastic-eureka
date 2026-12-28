@@ -325,6 +325,22 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   denominaciones activas muestra un `EmptyState` que enlaza a
   `/monedas/[currencyId]`. Vocabulario: «arqueo» es el acto de contar UNA
   caja («Hacer arqueo»); «Conteo de efectivo» es la sección.
+- **Buscador general** (`src/components/global-search.tsx`): campo en la barra
+  superior de escritorio (Ctrl/Cmd+K) y, en móvil, bajo la cabecera de Inicio;
+  los resultados salen SIEMPRE en un popover bajo el campo (petición del
+  usuario, 2026-12-26), no en una página ni en un modal. Desde 2 letras busca
+  en cuentas, contactos (también por teléfono), deudas, mensualidades,
+  movimientos (nota, categoría, cuentas, tipo o monto exacto), categorías
+  (enlazan a sus movimientos) y monedas: 5 por grupo. Las páginas («Ir a»,
+  `SEARCH_PAGES`) se resuelven en el cliente: una página nueva se añade ahí.
+  Patrón combobox: el foco no sale del campo, y cada resultado es un `<Link
+  role="option">`. Lógica pura en `src/lib/search-core.ts` y consultas en
+  `services/search-service.ts` (con tests los dos). Lo corto se compara en
+  memoria sin acentos; los movimientos se filtran en la BD, que SÍ distingue
+  acentos: por eso `accentVariants` prueba las grafías con tilde y «ñ», y
+  `escapeLike` escapa `%` y `_` (Prisma no lo hace). Se pide por `POST
+  /api/buscar` y no por server action (se cancela al seguir tecleando) ni por
+  GET (lo buscado no debe quedar en la URL).
 - **Notificaciones de cuotas**: campana con las cuotas PENDING vencidas o
   que vencen en ≤7 días (`upcomingInstallments`, máx 8; contador ámbar, rojo
   si hay vencidas). `src/components/installment-notifications.tsx` (server) →
@@ -904,7 +920,8 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
 - **Navegación**: escritorio = `src/components/app-sidebar.tsx` (Sidebar
   shadcn colapsable a iconos, estado en cookie `sidebar_state`, atajo
   Ctrl/Cmd+B) con los grupos General / Compromisos / Efectivo / Ajustes y el
-  bloque de usuario con menú; barra superior con breadcrumb y campana. El
+  bloque de usuario con menú; barra superior con breadcrumb, buscador y
+  campana. El
   sidebar NO lleva botón ni entrada «Registrar»: se quitó a petición del
   usuario (2026-11-27) y está PROHIBIDO volver a añadirlo, ni fijo arriba ni
   como ítem de un grupo (lo vigila `app-sidebar.test.tsx`). En escritorio se

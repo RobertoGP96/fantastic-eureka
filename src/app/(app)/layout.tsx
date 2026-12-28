@@ -5,6 +5,7 @@ import { getSessionUser } from "@/lib/auth";
 import { AppBreadcrumb } from "@/components/app-breadcrumb";
 import { AppSidebar } from "@/components/app-sidebar";
 import { BottomNav } from "@/components/bottom-nav";
+import { GlobalSearch } from "@/components/global-search";
 import { InstallmentNotifications } from "@/components/installment-notifications";
 import { NotificationsBellFallback } from "@/components/notifications-bell";
 import { PanelRouteReset } from "@/components/panel-route-reset";
@@ -18,7 +19,8 @@ import {
 
 // Todo lo que cuelga de (app) exige sesión válida. El middleware ya filtra
 // por presencia de cookie; aquí se valida contra la BD.
-// Escritorio: barra lateral plegable + barra superior (breadcrumb y campana);
+// Escritorio: barra lateral plegable + barra superior (breadcrumb, buscador
+// y campana);
 // móvil: cabecera de cada pantalla + barra inferior.
 export default async function AppLayout({
   children,
@@ -41,7 +43,8 @@ export default async function AppLayout({
           />
           <Separator orientation="vertical" className="h-4" />
           <AppBreadcrumb />
-          <div className="ml-auto flex items-center">
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+            <GlobalSearch shortcut className="w-full max-w-72" />
             {/* Suspense: la consulta de cuotas no retrasa el layout ni el
                 esqueleto de carga. El layout no se re-renderiza al navegar:
                 la campana se refresca con cada acción que revalida y al

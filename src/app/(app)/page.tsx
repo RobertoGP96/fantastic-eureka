@@ -12,6 +12,7 @@ import { getAccountIcon } from "@/lib/account-icons";
 import { RegisterTrigger } from "@/components/register-trigger";
 import { BrandMark } from "@/components/brand-mark";
 import { Page, PageBody } from "@/components/page";
+import { GlobalSearch } from "@/components/global-search";
 import { ScreenHeader } from "@/components/screen-header";
 import { SectionHeader } from "@/components/section-header";
 import { StatCard, StatGrid } from "@/components/stat-card";
@@ -612,7 +613,10 @@ export default async function HomePage() {
             </div>
           </>
         }
-      />
+      >
+        {/* En escritorio el buscador está en la barra superior. */}
+        <GlobalSearch className="md:hidden" />
+      </ScreenHeader>
 
       <PageBody className="gap-6">
         {missingRates.size > 0 && (
