@@ -211,7 +211,7 @@ export function GlobalSearch({
     // La lista cambia con cada tecla: no se precarga nada.
     prefetch: false,
     className: cn(
-      "flex items-center gap-3 rounded-xl px-2.5 py-2",
+      "flex min-h-11 items-center gap-2.5 rounded-lg px-2 py-1.5 dense:min-h-9",
       href === active && "bg-subtle"
     ),
     onMouseMove: () => setActiveHref(href),
@@ -230,9 +230,9 @@ export function GlobalSearch({
       <PopoverAnchor asChild>
         <div ref={anchorRef} className={cn("relative", className)}>
           {loading ? (
-            <LoaderCircle className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 animate-spin text-muted" />
+            <LoaderCircle className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 animate-spin text-muted dense:left-2.5 dense:size-3.5" />
           ) : (
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted dense:left-2.5 dense:size-3.5" />
           )}
           <Input
             ref={inputRef}
@@ -261,7 +261,12 @@ export function GlobalSearch({
             onFocus={() => setOpen(true)}
             onClick={() => setOpen(true)}
             onKeyDown={onKeyDown}
-            className={cn("pr-10 pl-9", shortcut && "dense:pr-16")}
+            // Más discreto que un campo de formulario: relleno neutro sin borde y
+            // 32 px con ratón. En táctil conserva los 16 px de texto (iOS).
+            className={cn(
+              "h-10 rounded-lg border-transparent bg-subtle pr-10 pl-9 hover:bg-line focus-visible:bg-card focus-visible:ring-1 focus-visible:ring-offset-0 dense:h-8 dense:pr-8 dense:pl-8",
+              shortcut && "dense:pr-14"
+            )}
           />
           {query ? (
             <button
@@ -271,15 +276,15 @@ export function GlobalSearch({
                 setQuery("");
                 inputRef.current?.focus();
               }}
-              className="absolute top-1/2 right-1.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted transition-colors hover:bg-subtle hover:text-heading focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dense:size-7"
+              className="absolute top-1/2 right-1 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors hover:text-heading focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dense:size-6"
             >
-              <X className="size-4" />
+              <X className="size-4 dense:size-3.5" />
             </button>
           ) : (
             shortcut && (
               <kbd
                 aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded-md border border-line px-1.5 py-0.5 font-sans text-[11px] font-medium text-muted dense:block"
+                className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 font-sans text-[11px] text-muted dense:block"
               >
                 Ctrl K
               </kbd>
@@ -289,10 +294,10 @@ export function GlobalSearch({
       </PopoverAnchor>
       <PopoverContent
         align="end"
-        sideOffset={8}
+        sideOffset={6}
         collisionPadding={12}
         aria-label="Resultados de la búsqueda"
-        className="flex w-(--radix-popover-trigger-width) flex-col overflow-hidden md:w-96"
+        className="flex w-(--radix-popover-trigger-width) flex-col overflow-hidden md:w-88"
         // El foco se queda en el campo, al abrir y al cerrar.
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
@@ -397,11 +402,11 @@ function ResultGroup({
 }) {
   return (
     <div role="group" aria-labelledby={id} className="pb-1 last:pb-0">
-      <div className="flex items-baseline justify-between gap-3 px-2.5 pt-2 pb-1 text-xs text-muted">
-        <span id={id} className="font-semibold">
+      <div className="flex items-baseline justify-between gap-3 px-2 pt-2 pb-1 text-[11px] text-muted">
+        <span id={id} className="font-medium">
           {label}
         </span>
-        {hint && <span className="text-[11px]">{hint}</span>}
+        {hint && <span>{hint}</span>}
       </div>
       {children}
     </div>
@@ -421,7 +426,7 @@ function HitContent({ hit }: { hit: SearchHit }) {
         </span>
       </span>
       {hit.amountText && (
-        <span className="money flex-none text-sm font-semibold whitespace-nowrap text-heading">
+        <span className="money flex-none text-sm font-medium whitespace-nowrap text-heading">
           {hit.amountText}
         </span>
       )}
@@ -440,11 +445,11 @@ function Tile({
     <span
       aria-hidden="true"
       className={cn(
-        "flex size-9 flex-none items-center justify-center rounded-xl",
+        "flex size-7 flex-none items-center justify-center rounded-lg",
         className
       )}
     >
-      <Icon className="size-4" />
+      <Icon className="size-3.5" />
     </span>
   );
 }
@@ -466,7 +471,7 @@ function HitVisual({
         />
       );
     case "contact":
-      return <EntityAvatar name={title} />;
+      return <EntityAvatar name={title} size="sm" className="size-7" />;
     case "debt":
       return (
         <Tile
