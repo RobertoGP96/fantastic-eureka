@@ -63,6 +63,11 @@ import {
   type WidgetSize,
   type WidgetType,
 } from "@/lib/dashboard-prefs";
+import {
+  DEFAULT_ELTOQUE_CODES,
+  ELTOQUE_RATES,
+  pickEltoqueCodes,
+} from "@/lib/eltoque-core";
 import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
@@ -334,6 +339,35 @@ function WidgetFields({
           />
         </div>
       );
+    case "eltoqueRates": {
+      const codes: readonly string[] = draft.rateCodes ?? DEFAULT_ELTOQUE_CODES;
+      return (
+        <>
+          <Hint>
+            Tasas del mercado informal que publica elTOQUE, en CUP. Son
+            informativas: no cambian tus saldos ni tus tasas.
+          </Hint>
+          <div role="group" aria-label="Tasas">
+            {ELTOQUE_RATES.map(({ code, label, name }) => (
+              <CheckRow
+                key={code}
+                checked={codes.includes(code)}
+                label={`${label} · ${name}`}
+                onToggle={() =>
+                  onChange({
+                    rateCodes: pickEltoqueCodes(
+                      codes.includes(code)
+                        ? codes.filter((other) => other !== code)
+                        : [...codes, code]
+                    ),
+                  })
+                }
+              />
+            ))}
+          </div>
+        </>
+      );
+    }
     case "incomeCard":
       return (
         <>
@@ -545,6 +579,7 @@ export function DashboardCustomizer({
   currencies,
   debts,
   plans,
+  eltoque,
   emptySections = [],
 }: {
   prefs: DashboardPrefs;
@@ -554,6 +589,8 @@ export function DashboardCustomizer({
   debts: CustomizerDebt[];
   /** Mensualidades para las «Tarjetas de mensualidad» (las activas se ofrecen). */
   plans: CustomizerPlan[];
+  /** Hay Clave API de elTOQUE: sin ella su gadget no se puede añadir. */
+  eltoque: boolean;
   /** Secciones que ahora mismo no tienen datos que pintar en Inicio. */
   emptySections?: readonly string[];
 }) {
@@ -585,8 +622,9 @@ export function DashboardCustomizer({
       currencyIds: currencies.map((currency) => currency.id),
       debtIds: debts.filter((debt) => !debt.closed).map((debt) => debt.id),
       planIds: plans.filter((plan) => !plan.closed).map((plan) => plan.id),
+      eltoque,
     }),
-    [accounts, currencies, debts, plans]
+    [accounts, currencies, debts, plans, eltoque]
   );
 
   const names = useMemo<WidgetNames>(() => {

@@ -247,6 +247,7 @@ Cada gadget de `widgets` (máximo 12) lleva `id`, `type`, `size` opcional
 | `accountCard` | `accountId` (obligatoria), `showMovements`, `showDenominations` |
 | `currencyTotals` | — |
 | `ratePair` | `fromCurrencyId`, `toCurrencyId` (obligatorias y distintas) |
+| `eltoqueRates` | `rateCodes`: lista de `USD`, `EUR`, `CLA`, `ZELLE`, `CAD`, `MXN`, `USDT_TRC20`, `BTC`, `TRX` (sin ella, `USD`, `EUR` y `CLA`) |
 | `incomeCard` | `accountId` (sin ella, todas las cuentas), `variant`, `metric`, `defaultPeriod`, `title`, `showTabs`, `showDelta`, `showIncome`, `showExpense`, `showNet` |
 | `activityMap` | — |
 | `debtsSummary` | `debtDirection`: `all` \| `receivable` \| `payable` (por defecto `all`); `rows`: `0` \| `3` \| `5` (por defecto `3`; `0` = solo totales) |
@@ -256,6 +257,10 @@ Cada gadget de `widgets` (máximo 12) lleva `id`, `type`, `size` opcional
 
 - `rows` es un **número**, no una cadena. Un valor que no sea 0, 3 o 5 se
   guarda como 3; un `debtDirection` o `planKind` desconocido, como `all`.
+- `eltoqueRates` muestra tasas informativas de elTOQUE. Los códigos
+  desconocidos de `rateCodes` se ignoran; si no queda ninguno, el gadget se
+  descarta. Los valores **no viajan en el pull**: los pide el servidor web con
+  su propia clave.
 - Un gadget sin su clave obligatoria, o cuyo `accountId`, moneda, `debtId` o
   `planId` no es del usuario (o ya no existe), se **descarta en silencio**:
   la operación responde bien y el gadget no queda guardado. Una deuda saldada
