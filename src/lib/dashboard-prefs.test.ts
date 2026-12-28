@@ -320,12 +320,14 @@ const OPTIONS: WidgetOptions = {
   currencyIds: ["cup", "usd"],
   debtIds: ["debt-1"],
   planIds: ["plan-1"],
+  eltoque: true,
 };
 const NOTHING: WidgetOptions = {
   accountIds: [],
   currencyIds: ["cup"],
   debtIds: [],
   planIds: [],
+  eltoque: false,
 };
 
 describe("widgetTypeBlocker", () => {
@@ -343,6 +345,9 @@ describe("widgetTypeBlocker", () => {
     expect(widgetTypeBlocker("debtCard", NOTHING)).toBe("Sin deudas abiertas");
     expect(widgetTypeBlocker("planCard", NOTHING)).toBe(
       "Sin mensualidades activas"
+    );
+    expect(widgetTypeBlocker("eltoqueRates", NOTHING)).toBe(
+      "Sin configurar en el servidor"
     );
   });
 
@@ -418,6 +423,7 @@ describe("widgetDraftIssue", () => {
       draft({ type: "ratePair", fromCurrencyId: "c1", toCurrencyId: "c1" }),
       draft({ type: "debtCard" }),
       draft({ type: "planCard" }),
+      draft({ type: "eltoqueRates", rateCodes: [] }),
     ];
     for (const widget of incomplete) {
       expect(widgetDraftIssue(widget)).not.toBeNull();
@@ -459,6 +465,13 @@ describe("widgetLabel", () => {
     );
   });
 
+  it("rotula las tasas de elTOQUE con sus nombres", () => {
+    expect(label({ type: "eltoqueRates" })).toBe("elTOQUE · USD, EUR, Clásica");
+    expect(label({ type: "eltoqueRates", rateCodes: ["USDT_TRC20"] })).toBe(
+      "elTOQUE · USDT"
+    );
+  });
+
   it("lo que ya no existe sale como «no disponible»", () => {
     expect(label({ type: "debtCard", debtId: "otra" })).toBe(
       "Deuda · no disponible"
@@ -490,5 +503,25 @@ describe("widgetLabel", () => {
     );
     expect(label({ type: "currencyTotals" })).toBe("Totales por moneda");
     expect(label({ type: "activityMap" })).toBe("Mapa de actividad");
+  });
+});
+
+describe("gadget de tasas de elTOQUE", () => {
+  const codes = (rateCodes?: unknown) =>
+    normalizeDashboardPrefs({
+      widgets: [{ id: "w", type: "eltoqueRates", rateCodes }],
+    }).widgets[0]?.rateCodes;
+
+  it("sin lista usa las tasas por defecto", () => {
+    expect(codes()).toEqual(["USD", "EUR", "CLA"]);
+  });
+
+  it("deja solo códigos conocidos, sin repetir y en el orden del catálogo", () => {
+    expect(codes(["ZELLE", "MLC", "USD", "USD", 7])).toEqual(["USD", "ZELLE"]);
+  });
+
+  it("se descarta si no queda ninguna", () => {
+    expect(codes([])).toBeUndefined();
+    expect(codes(["MLC"])).toBeUndefined();
   });
 });

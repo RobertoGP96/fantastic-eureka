@@ -68,6 +68,9 @@ export const dashboardPrefsSchema = z.object({
         showDenominations: z.boolean().optional(),
         fromCurrencyId: idSchema.max(40).optional(),
         toCurrencyId: idSchema.max(40).optional(),
+        // Lista abierta a propósito: normalizeDashboardPrefs deja solo los
+        // códigos conocidos, sin rechazar las preferencias enteras.
+        rateCodes: z.array(z.string().max(20)).max(40).optional(),
         variant: z.string().max(20).optional(),
         metric: z.string().max(20).optional(),
         defaultPeriod: z.string().max(20).optional(),
