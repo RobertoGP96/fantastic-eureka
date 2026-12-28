@@ -55,6 +55,15 @@ const MODELS = [
   "syncTombstone",
   "currency",
   "account",
+  "category",
+  "transaction",
+  "transactionDenomination",
+  "cashCount",
+  "debtPayment",
+  "invoice",
+  "invoicePayment",
+  "receipt",
+  "receiptLink",
 ] as const;
 
 export type FakeModel = (typeof MODELS)[number];
@@ -67,6 +76,29 @@ interface Link {
 // Relaciones «a uno» que un `where` puede atravesar (plan → su deuda).
 const PARENTS: Partial<Record<FakeModel, Record<string, Link>>> = {
   paymentPlan: { debt: { model: "debt", key: "debtId" } },
+  account: { currency: { model: "currency", key: "currencyId" } },
+  transaction: {
+    account: { model: "account", key: "accountId" },
+    counterAccount: { model: "account", key: "counterAccountId" },
+    currency: { model: "currency", key: "currencyId" },
+    counterCurrency: { model: "currency", key: "counterCurrencyId" },
+  },
+  invoice: { currency: { model: "currency", key: "currencyId" } },
+  invoicePayment: {
+    invoice: { model: "invoice", key: "invoiceId" },
+    transaction: { model: "transaction", key: "transactionId" },
+  },
+  debtPayment: { transaction: { model: "transaction", key: "transactionId" } },
+  receiptLink: { receipt: { model: "receipt", key: "receiptId" } },
+};
+
+// Relaciones «a uno» vistas desde el lado que NO guarda la clave (el pago de
+// un movimiento): un `include` las resuelve, null si no hay fila.
+const BACK_REFERENCES: Partial<Record<FakeModel, Record<string, Link>>> = {
+  transaction: {
+    invoicePayment: { model: "invoicePayment", key: "transactionId" },
+    debtPayment: { model: "debtPayment", key: "transactionId" },
+  },
 };
 
 // Relaciones «a muchos» contables con `_count`.
@@ -75,12 +107,16 @@ const CHILDREN: Partial<Record<FakeModel, Record<string, Link>>> = {
     debts: { model: "debt", key: "contactId" },
     plans: { model: "paymentPlan", key: "contactId" },
   },
+  category: {
+    transactions: { model: "transaction", key: "categoryId" },
+    invoices: { model: "invoice", key: "categoryId" },
+  },
 };
 
 // Las FKs de prisma/migrations/…_init/migration.sql que tocan estos tests.
 const FOREIGN_KEYS: (Link & {
   parent: FakeModel;
-  onDelete: "restrict" | "setNull";
+  onDelete: "restrict" | "setNull" | "cascade";
 })[] = [
   { parent: "contact", model: "debt", key: "contactId", onDelete: "restrict" },
   {
@@ -88,6 +124,19 @@ const FOREIGN_KEYS: (Link & {
     model: "paymentPlan",
     key: "contactId",
     onDelete: "setNull",
+  },
+  {
+    parent: "contact",
+    model: "invoice",
+    key: "contactId",
+    onDelete: "setNull",
+  },
+  { parent: "receipt", model: "receiptLink", key: "receiptId", onDelete: "cascade" },
+  {
+    parent: "invoicePayment",
+    model: "receiptLink",
+    key: "invoicePaymentId",
+    onDelete: "cascade",
   },
 ];
 
@@ -97,6 +146,7 @@ interface QueryArgs {
   include?: Record<string, unknown>;
   orderBy?: Record<string, "asc" | "desc">;
   data?: Row;
+  _sum?: Record<string, boolean>;
 }
 
 export interface FakeDb {
@@ -175,6 +225,22 @@ export function createFakeDb(
               .map((key) => [key, row[key]])
           )
         : { ...row };
+      for (const [key, wanted] of Object.entries(include ?? {})) {
+        const nested = isFilter(wanted) ? (wanted as QueryArgs) : {};
+        const parent = PARENTS[model]?.[key];
+        const back = BACK_REFERENCES[model]?.[key];
+        const related = parent
+          ? rows[parent.model].find((r) => r.id === row[parent.key])
+          : back
+            ? rows[back.model].find((r) => r[back.key] === row.id)
+            : undefined;
+        const target = (parent ?? back)?.model;
+        if (target) {
+          result[key] = related
+            ? (delegates[target] as Delegate).project(related, nested)
+            : null;
+        }
+      }
       const counted = (select?._count ?? include?._count) as
         | { select: Record<string, boolean> }
         | undefined;
@@ -212,6 +278,7 @@ export function createFakeDb(
     };
 
     return {
+      project,
       findFirst: async (args: QueryArgs = {}) => {
         const [row] = find(args.where, args.orderBy);
         return row ? project(row, args) : null;
@@ -221,6 +288,20 @@ export function createFakeDb(
       // `deleteContact` cuenta las deudas del contacto DENTRO de la
       // transacción, con el bloqueo ya tomado.
       count: async ({ where }: QueryArgs = {}) => find(where).length,
+      aggregate: async ({ where, _sum = {} }: QueryArgs) => {
+        const found = find(where);
+        return {
+          _sum: Object.fromEntries(
+            Object.keys(_sum).map((key) => [
+              key,
+              // Como Postgres: la suma de ninguna fila es null, no 0.
+              found.length === 0
+                ? null
+                : found.reduce((total, row) => total + (row[key] as number), 0),
+            ])
+          ),
+        };
+      },
       create: async ({ data = {} }: QueryArgs) =>
         write("create", () => {
           const row = {
@@ -245,6 +326,12 @@ export function createFakeDb(
           }
           return { count: found.length };
         }),
+      deleteMany: async ({ where }: QueryArgs = {}) =>
+        write("deleteMany", () => {
+          const found = find(where);
+          for (const row of found) rows[model].splice(rows[model].indexOf(row), 1);
+          return { count: found.length };
+        }),
       delete: async ({ where }: QueryArgs) =>
         write("delete", () => {
           const row = single(where);
@@ -259,8 +346,13 @@ export function createFakeDb(
             }
           }
           for (const fk of keys) {
-            for (const child of rows[fk.model]) {
-              if (child[fk.key] === row.id) child[fk.key] = null;
+            const children = rows[fk.model].filter((c) => c[fk.key] === row.id);
+            for (const child of children) {
+              if (fk.onDelete === "cascade") {
+                rows[fk.model].splice(rows[fk.model].indexOf(child), 1);
+              } else {
+                child[fk.key] = null;
+              }
             }
           }
           rows[model].splice(rows[model].indexOf(row), 1);
@@ -269,7 +361,8 @@ export function createFakeDb(
     };
   };
 
-  const delegates = Object.fromEntries(
+  type Delegate = ReturnType<typeof delegate>;
+  const delegates: Record<string, unknown> = Object.fromEntries(
     MODELS.map((model) => [model, delegate(model)])
   );
 

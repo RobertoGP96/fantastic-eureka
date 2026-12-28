@@ -5,6 +5,7 @@ import { accountDenominationStock } from "@/lib/denominations";
 import type {
   CashBoxStockMap,
   DebtFormOptions,
+  InvoiceFormOptions,
   RegisterOptions,
 } from "@/lib/form-option-types";
 import { latestPairRatesLite } from "@/lib/rates";
@@ -39,6 +40,21 @@ export async function loadDebtFormOptions(
     }),
   ]);
   return { contacts, currencies, accounts };
+}
+
+/** Lo mismo más las categorías activas (clasifican los pagos). */
+export async function loadInvoiceFormOptions(
+  userId: string
+): Promise<InvoiceFormOptions> {
+  const [options, categories] = await Promise.all([
+    loadDebtFormOptions(userId),
+    prisma.category.findMany({
+      where: { userId, active: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, kind: true },
+    }),
+  ]);
+  return { ...options, categories };
 }
 
 /**

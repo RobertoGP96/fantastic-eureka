@@ -26,6 +26,7 @@ export function ContactActionsMenu({
   contactName,
   debtCount,
   planCount,
+  invoiceCount,
   canMerge,
 }: {
   contactId: string;
@@ -33,6 +34,8 @@ export function ContactActionsMenu({
   debtCount: number;
   /** Mensualidades sueltas que quedarían «Sin contacto». */
   planCount: number;
+  /** Facturas que quedarían sin contacto. */
+  invoiceCount: number;
   /** Hay otro contacto con el que fusionar. */
   canMerge: boolean;
 }) {
@@ -51,6 +54,12 @@ export function ContactActionsMenu({
   };
 
   const blocked = debtCount > 0;
+  // Lo que se conserva pero pierde su contacto.
+  const orphans = [
+    planCount > 0 &&
+      `${planCount} mensualidad${planCount === 1 ? "" : "es"}`,
+    invoiceCount > 0 && `${invoiceCount} factura${invoiceCount === 1 ? "" : "s"}`,
+  ].filter(Boolean);
 
   return (
     <>
@@ -129,8 +138,8 @@ export function ContactActionsMenu({
           onClose={() => setDeleting(false)}
           title="¿Eliminar el contacto?"
           description={
-            planCount > 0
-              ? `Se elimina «${contactName}». ${planCount === 1 ? "Su mensualidad queda" : `Sus ${planCount} mensualidades quedan`} «Sin contacto». No se puede deshacer.`
+            orphans.length > 0
+              ? `Se elimina «${contactName}». Se conservan ${orphans.join(" y ")}, pero sin contacto. No se puede deshacer.`
               : `Se elimina «${contactName}». No se puede deshacer.`
           }
           onConfirm={remove}

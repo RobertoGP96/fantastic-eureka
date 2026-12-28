@@ -72,6 +72,7 @@ function movement(
     category: { name: "Alimentación" },
     cashCount: null,
     debtPayment: null,
+    invoicePayment: null,
     installment: null,
     denominationLines: [],
     ...overrides,
@@ -390,5 +391,32 @@ describe("MovementDetail · desglose", () => {
     expect(section).toHaveTextContent("Sale de «Caja principal»");
     const text = section.textContent ?? "";
     expect(text.indexOf("1 000 CUP")).toBeLessThan(text.indexOf("250 CUP"));
+  });
+
+  it("el pago de una factura enlaza a ella y a su contacto, y pinta sus comprobantes", () => {
+    render(
+      <MovementDetail
+        tx={movement({
+          invoicePayment: {
+            invoice: {
+              id: "f1",
+              description: "Factura de la luz",
+              direction: "PAYABLE",
+              status: "OPEN",
+              contact,
+            },
+          },
+        })}
+        receipts={<p>Sus comprobantes</p>}
+      />
+    );
+    expect(
+      screen.getByRole("link", { name: /Factura de la luz/ })
+    ).toHaveAttribute("href", "/facturas/f1");
+    expect(screen.getByRole("link", { name: /Ana Pérez/ })).toHaveAttribute(
+      "href",
+      "/contactos/c1"
+    );
+    expect(screen.getByText("Sus comprobantes")).toBeInTheDocument();
   });
 });

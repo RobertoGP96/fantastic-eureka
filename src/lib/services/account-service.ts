@@ -219,10 +219,30 @@ export async function deleteAccount(
           data: { status: "OPEN" },
         });
       }
+      // Lo mismo con las facturas pagadas desde esta cuenta: pierden esos
+      // pagos y una PAGADA vuelve a estar pendiente (las anuladas no).
+      const affectedInvoices = await tx.invoicePayment.findMany({
+        where: { transaction: touchesAccount },
+        select: { invoiceId: true },
+        distinct: ["invoiceId"],
+      });
+      if (affectedInvoices.length > 0) {
+        await tx.invoicePayment.deleteMany({
+          where: { transaction: touchesAccount },
+        });
+        await tx.invoice.updateMany({
+          where: {
+            id: { in: affectedInvoices.map((payment) => payment.invoiceId) },
+            userId,
+            status: "PAID",
+          },
+          data: { status: "OPEN" },
+        });
+      }
       await tx.transaction.deleteMany({
         where: { userId, ...touchesAccount },
       });
-      // Debt.accountId y PaymentPlan.accountId quedan en null (onDelete: SetNull).
+      // Debt, PaymentPlan e Invoice.accountId quedan en null (onDelete: SetNull).
       await tx.account.delete({ where: { id: account.id } });
       // Solo la lápida raíz: el móvil replica las mismas cascadas.
       await recordTombstone(tx, userId, "account", account.id);

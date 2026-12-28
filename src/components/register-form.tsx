@@ -27,16 +27,17 @@ import {
   registerIncomeExpense,
   registerTransfer,
 } from "@/app/actions/transaction-actions";
+import { minorToAmountInput } from "@/lib/money";
 import {
-  convertMinor,
-  convertMinorInverse,
-  invertRateScaled,
-  minorToAmountInput,
-  parseAmountToMinor,
-  RATE_SCALE,
-} from "@/lib/money";
+  amountOrNull,
+  convertOpAmount,
+  flipRate,
+  linesPayload,
+  suggestOpRate,
+  type RateDirection,
+} from "@/lib/op-rate";
 import { fmtMinor } from "@/lib/format";
-import { buildPairMap, resolveRateScaled } from "@/lib/rate-resolve";
+import { buildPairMap } from "@/lib/rate-resolve";
 import { countedTotalMinor } from "@/lib/counting";
 import {
   DenominationBreakdownField,
@@ -49,11 +50,6 @@ import { useUI } from "@/lib/ui-store";
 import { toLocalDateISO } from "@/lib/dates";
 import { panelHref } from "@/lib/panel-core";
 import { runAction } from "@/lib/run-action";
-
-// Las tasas se escriben con la misma precisión con que se almacenan (×10 000).
-const RATE_DECIMALS = { decimalPlaces: 4 };
-
-type RateDirection = "AMOUNT_TO_ACCOUNT" | "ACCOUNT_TO_AMOUNT";
 
 // Opciones del control segmentado (forma {value, label} de <Segmented>).
 const MODES: { value: Mode; label: string }[] = [
@@ -202,66 +198,27 @@ export function RegisterForm({
       : "";
   if (pairId !== prefilledPair) {
     setPrefilledPair(pairId);
-    if (pairId && opCurrency && accountCurrency) {
-      const toAccount = resolveRateScaled(
+    if (opCurrency && accountCurrency && pairId) {
+      const suggested = suggestOpRate(
         pairMap,
         opCurrency.id,
         accountCurrency.id,
         baseCurrencyId
       );
-      const toAmount = resolveRateScaled(
-        pairMap,
-        accountCurrency.id,
-        opCurrency.id,
-        baseCurrencyId
-      );
-      if (toAccount !== null && (toAmount === null || toAccount >= RATE_SCALE)) {
-        setRateDirection("AMOUNT_TO_ACCOUNT");
-        setRate(minorToAmountInput(toAccount, RATE_DECIMALS));
-      } else if (toAmount !== null) {
-        setRateDirection("ACCOUNT_TO_AMOUNT");
-        setRate(minorToAmountInput(toAmount, RATE_DECIMALS));
-      } else {
-        setRate("");
-      }
+      if (suggested) setRateDirection(suggested.direction);
+      setRate(suggested?.rate ?? "");
     }
   }
 
   // Vista previa del monto convertido a la moneda de la cuenta
-  let convertedMinor: number | null = null;
-  if (crossCurrencyOp && opCurrency && accountCurrency) {
-    try {
-      const opMinor = parseAmountToMinor(amount, opCurrency);
-      const rateScaled = parseAmountToMinor(rate, RATE_DECIMALS);
-      if (opMinor > 0 && rateScaled > 0) {
-        const minor =
-          rateDirection === "ACCOUNT_TO_AMOUNT"
-            ? convertMinorInverse(opMinor, opCurrency, accountCurrency, rateScaled)
-            : convertMinor(opMinor, opCurrency, accountCurrency, rateScaled);
-        if (minor > 0) convertedMinor = minor;
-      }
-    } catch {
-      convertedMinor = null;
-    }
-  }
+  const convertedMinor =
+    crossCurrencyOp && opCurrency && accountCurrency
+      ? convertOpAmount(amount, opCurrency, accountCurrency, rate, rateDirection)
+      : null;
   const convertedPreview =
     convertedMinor !== null && accountCurrency
       ? fmtMinor(convertedMinor, accountCurrency)
       : null;
-
-  // Monto parseado sin lanzar (para cuadrar el desglose antes de enviar)
-  const safeMinor = (
-    text: string,
-    cur: { decimalPlaces: number } | undefined
-  ): number | null => {
-    if (!cur) return null;
-    try {
-      const minor = parseAmountToMinor(text, cur);
-      return minor > 0 ? minor : null;
-    } catch {
-      return null;
-    }
-  };
 
   // Desglose de denominaciones: aplica cuando el lado es una caja CASH_BOX
   // con denominaciones. El monto a cuadrar va SIEMPRE en la moneda de la
@@ -272,11 +229,11 @@ export function RegisterForm({
 
   const originTarget =
     mode === "transferencia" || !crossCurrencyOp
-      ? safeMinor(amount, from?.currency)
+      ? amountOrNull(amount, from?.currency)
       : convertedMinor;
   const destTarget = crossCurrency
-    ? safeMinor(counterAmount, to?.currency)
-    : safeMinor(amount, from?.currency);
+    ? amountOrNull(counterAmount, to?.currency)
+    : amountOrNull(amount, from?.currency);
 
   const originOutflow = mode !== "ingreso";
   const originBreakdownOk =
@@ -316,30 +273,12 @@ export function RegisterForm({
     else setAmount(text);
   };
 
-  const linesPayload = (
-    lines: Record<string, number>
-  ): { denominationId: string; quantity: number }[] | undefined => {
-    const entries = Object.entries(lines)
-      .filter(([, qty]) => qty > 0)
-      .map(([denominationId, quantity]) => ({ denominationId, quantity }));
-    return entries.length > 0 ? entries : undefined;
-  };
-
   const flipRateDirection = () => {
     setRateDirection((d) =>
       d === "AMOUNT_TO_ACCOUNT" ? "ACCOUNT_TO_AMOUNT" : "AMOUNT_TO_ACCOUNT"
     );
     // Reaprovecha la tasa escrita invirtiéndola; si no se puede, se limpia.
-    try {
-      const rateScaled = parseAmountToMinor(rate, RATE_DECIMALS);
-      setRate(
-        rateScaled > 0
-          ? minorToAmountInput(invertRateScaled(rateScaled), RATE_DECIMALS)
-          : ""
-      );
-    } catch {
-      setRate("");
-    }
+    setRate(flipRate(rate));
   };
 
   // Cambiar de tipo conserva el desglose ya contado (y el monto): la cuenta

@@ -296,6 +296,7 @@ describe("deleteContact", () => {
     expect(fake.writes).toEqual([
       "contact.updateMany", // el bloqueo de la fila (lockContacts)
       "paymentPlan.updateMany",
+      "invoice.updateMany",
       "contact.delete",
       "syncTombstone.create",
     ]);
@@ -399,6 +400,7 @@ describe("mergeContacts", () => {
       "contact.updateMany", // …y del origen (ids ordenados)
       "debt.updateMany",
       "paymentPlan.updateMany",
+      "invoice.updateMany",
       "contact.update",
       "contact.delete",
       "syncTombstone.create",

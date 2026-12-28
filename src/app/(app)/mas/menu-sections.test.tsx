@@ -18,6 +18,8 @@ describe("MENU_SECTIONS", () => {
     ]);
     expect(MENU_SECTIONS[0].items.map((item) => item.href)).toEqual([
       "/mensualidades",
+      "/facturas",
+      "/comprobantes",
       "/contactos",
     ]);
   });

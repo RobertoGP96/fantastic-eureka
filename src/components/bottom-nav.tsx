@@ -34,11 +34,13 @@ const RIGHT: NavItem[] = [
     href: "/deudas",
     icon: HandCoins,
     label: "Deudas",
-    // Mensualidades y Contactos cuelgan de esta pestaña (se llega a ellas
-    // desde /mas; las vistas ya no llevan pestañas de sección).
+    // Mensualidades, Facturas, Comprobantes y Contactos cuelgan de esta pestaña
+    // (se llega a ellas desde /mas; las vistas ya no llevan pestañas de sección).
     isActive: (p) =>
       p.startsWith("/deudas") ||
       p.startsWith("/mensualidades") ||
+      p.startsWith("/facturas") ||
+      p.startsWith("/comprobantes") ||
       p.startsWith("/contactos"),
   },
   {

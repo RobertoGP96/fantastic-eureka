@@ -3,6 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import {
+  revalidateInvoicePaths,
+  revalidateReceiptHosts,
+} from "@/lib/revalidate-paths";
 import type { ActionResult } from "@/lib/schemas";
 import { SESSION_EXPIRED } from "@/lib/services/context";
 import * as transactionService from "@/lib/services/transaction-service";
@@ -16,6 +20,9 @@ function revalidateMovementPaths(accountIds: string[]) {
   revalidatePath("/cuentas");
   revalidatePath("/movimientos");
   for (const id of accountIds) revalidatePath(`/cuentas/${id}`);
+  // El pago de una factura muestra el saldo y el stock de cada cuenta.
+  revalidatePath("/(app)/facturas/[id]", "page");
+  revalidateReceiptHosts();
 }
 
 /** Vistas de deudas/mensualidades si el movimiento venía de un abono/cuota. */
@@ -81,6 +88,7 @@ export async function updateTransaction(
   revalidateMovementPaths(touched.accountIds);
   revalidatePath(`/movimientos/${id}`);
   revalidateDebtPaths(touched);
+  revalidateInvoicePaths(touched.invoiceIds);
   return { success: true, data: { id } };
 }
 
@@ -98,5 +106,6 @@ export async function deleteTransaction(
 
   revalidateMovementPaths(result.data.touched.accountIds);
   revalidateDebtPaths(result.data.touched);
+  revalidateInvoicePaths(result.data.touched.invoiceIds);
   return { success: true, data: undefined };
 }

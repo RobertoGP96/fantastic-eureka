@@ -44,6 +44,11 @@ export interface RegisterCategoryOption {
   kind: string;
 }
 
+/** Formulario de factura: el de deuda más las categorías. */
+export interface InvoiceFormOptions extends DebtFormOptions {
+  categories: RegisterCategoryOption[];
+}
+
 /** Denominaciones (con stock derivado) por cuenta CASH_BOX. */
 export type CashBoxStockMap = Record<string, BreakdownDenomination[]>;
 

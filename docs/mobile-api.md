@@ -55,7 +55,8 @@ se usa.
     "currencies": [], "denominations": [], "accountGroups": [], "accounts": [],
     "categories": [], "transactions": [], "exchangeRates": [], "cashCounts": [],
     "contacts": [], "debts": [], "paymentPlans": [], "installments": [],
-    "debtPayments": []
+    "debtPayments": [], "invoices": [], "invoicePayments": [],
+    "receipts": [], "receiptLinks": []
   },
   "tombstones": [{ "collection": "account", "rowId": "…", "deletedAt": "…" }]
 }
@@ -85,17 +86,25 @@ se usa.
 ### Lápidas
 
 Solo se anotan los borrados **raíz**: `account`, `accountGroup`, `category`,
-`denomination`, `transaction`, `debt`, `paymentPlan` y `contact`. Al aplicar
+`denomination`, `transaction`, `debt`, `paymentPlan`, `contact`, `invoice` y
+`receipt`; además `invoicePayment` (un pago sin movimiento, quitado aparte) y
+`receiptLink` (un vínculo quitado a mano).
+Al aplicar
 una lápida el cliente borra la fila, y los hijos caen por las **mismas
 cascadas** que en el servidor:
 
-- cuenta → sus movimientos (de ambos lados), arqueos y abonos;
+- cuenta → sus movimientos (de ambos lados), arqueos, abonos y pagos de
+  facturas;
 - deuda → sus abonos, planes y cuotas;
 - plan → sus cuotas;
-- movimiento → su desglose y su abono. La cuota vinculada conserva su
-  estado y solo pierde el vínculo;
+- movimiento → su desglose, su abono, su pago de factura y sus vínculos con
+  comprobantes. La cuota vinculada conserva su estado y solo pierde el vínculo;
 - grupo → las cuentas quedan sin grupo;
-- contacto → no arrastra nada (ver abajo).
+- contacto → no arrastra nada (ver abajo);
+- factura → sus pagos (`invoicePayments`) y sus vínculos con comprobantes. Los
+  movimientos y los comprobantes se conservan;
+- pago de factura → sus vínculos con comprobantes;
+- comprobante → sus vínculos (`receiptLinks`).
 
 **Orden al aplicar un pull:** primero `collections`, después `tombstones`.
 
@@ -110,8 +119,8 @@ mensualidades a otro contacto. En los dos casos el servidor **reescribe
 primero** las filas que lo referencian, en la misma transacción que la
 lápida:
 
-- al eliminar, sus mensualidades quedan con `contactId: null`;
-- al fusionar, sus deudas y mensualidades pasan al `contactId` del destino.
+- al eliminar, sus mensualidades y facturas quedan con `contactId: null`;
+- al fusionar, sus deudas, mensualidades y facturas pasan al `contactId` del destino.
 
 Esas filas llegan con `updatedAt` nuevo en el **mismo pull** que la lápida.
 El cliente debe aplicar antes las filas (contactos → deudas → planes) y
@@ -226,6 +235,18 @@ payload es **el id como cadena**, no un objeto.
 | `plan.skip` | `idSchema` | `nextInstallmentId` |
 | `plan.deactivate` | `idSchema` | — |
 | `plan.delete` | `idSchema` | — |
+| `invoice.create` | `createInvoiceSchema` | `id`, `contactId` (si crea contacto por `contactName`) |
+| `invoice.update` | `updateInvoiceSchema` | — |
+| `invoice.pay` | `payInvoiceSchema` | `id` (pago), `transactionId` |
+| `invoice.setCancelled` | `setInvoiceCancelledSchema` | — |
+| `invoice.delete` | `idSchema` | — |
+| `invoice.payWithReceipt` | `payInvoiceWithReceiptSchema` | `id` (pago), `receiptId` (si crea comprobante), `linkId` |
+| `invoice.removePayment` | `idSchema` (pago) | — |
+| `receipt.create` | `createReceiptSchema` | `id`, `linkId` (si lleva `target`) |
+| `receipt.update` | `updateReceiptSchema` | — |
+| `receipt.link` | `linkReceiptSchema` | `id` (vínculo) |
+| `receipt.unlink` | `idSchema` (vínculo) | — |
+| `receipt.delete` | `idSchema` | — |
 | `dashboard.savePrefs` | `dashboardPrefsSchema` | — |
 | `profile.update` | `updateProfileSchema` | — |
 
@@ -306,6 +327,59 @@ contacto es obligatorio; en `plan.create`, opcional.
   tenía) y las dos notas se juntan (la del destino primero, máximo 200
   caracteres); el origen se borra y deja su lápida. Devuelve
   `data: { id, sourceId, movedDebts, movedPlans }`, con `id` = el destino.
+
+### Facturas
+
+Una factura (`invoices`) es algo por pagar (`direction: "PAYABLE"`) o por
+cobrar (`"RECEIVABLE"`). **No es dinero movido**: crearla, editarla, anularla
+o eliminarla no cambia ningún saldo. Solo lo hacen sus pagos
+(`invoicePayments`), cada uno con su movimiento. La app Android actual no
+trata estas colecciones y las ignora.
+
+- `status` es `OPEN`, `PAID` o `CANCELLED`. «Vencida» (`dueAt` pasado) y
+  «pagada en parte» se derivan: pendiente = `totalMinor` − Σ
+  `invoicePayments.amountMinor`.
+- `invoicePayments.amountMinor` va en la moneda de la **factura**. Si se pagó
+  desde una cuenta en otra moneda coincide con el `counterAmountMinor` del
+  movimiento. `transactionId` es `null` en un pago hecho solo con
+  comprobante (ver abajo).
+- `invoice.pay` crea el gasto o el ingreso con las reglas de
+  `tx.incomeExpense` (tasa si la cuenta usa otra moneda, desglose si es
+  `CASH_BOX`). `amount` va en la moneda de la factura y no puede superar lo
+  pendiente. No se comprueba el saldo de la cuenta.
+- `invoice.update` **reemplaza todos los campos**: un opcional ausente queda
+  sin dato. Con pagos no cambian `direction` ni `currencyId`, y el total no
+  baja de lo pagado. Para un contacto nuevo, crearlo antes con
+  `contact.create` y mandar `contactId`: esta operación no acepta ids.
+- `invoice.setCancelled` recibe el valor final (`cancelled: true | false`), así
+  que repetirla no la deshace. Una factura pagada no se anula.
+- `tx.update` y `tx.delete` sobre un movimiento que pagó una factura ajustan
+  o borran su pago y recalculan el `status` de la factura. `account.delete`
+  hace lo mismo con todos los de la cuenta. La factura llega en el siguiente
+  pull; el pago borrado cae por la lápida del movimiento o de la cuenta.
+- `category.delete` se rechaza si la categoría tiene facturas.
+
+### Comprobantes
+
+Un comprobante (`receipts`) es una foto, un PDF o una referencia de pago. Cada
+fila de `receiptLinks` lo vincula a UNA cosa: `invoiceId`, `transactionId` o
+`invoicePaymentId`. Sin vínculos, está guardado sin asignar. La app Android
+actual no trata estas colecciones y las ignora.
+
+- **Los archivos no se sincronizan.** `receipts` trae `fileName`, `fileType` y
+  `fileSize`, pero no el archivo ni su clave, y el push tampoco los transporta:
+  `receipt.create` exige `reference`, y `receipt.delete` se rechaza si el
+  comprobante tiene archivo (se elimina desde la web).
+- `invoice.payWithReceipt` da por pagada la factura, entera o en parte, **sin
+  crear movimiento**: ningún saldo cambia. Lleva `receiptId` (uno guardado) o
+  `receipt: { reference, note, issuedAt }` (uno nuevo). El vínculo usa
+  `invoicePaymentId`.
+- Mientras un comprobante sea la prueba de un pago así, `receipt.delete` y
+  `receipt.unlink` se rechazan. Antes hay que quitar el pago con
+  `invoice.removePayment`, que reabre la factura y conserva el comprobante. Un
+  pago con movimiento no se quita por ahí: se elimina el movimiento.
+- `receipt.update` **reemplaza** `reference` y `note`. Sin archivo, la
+  referencia no puede quedar vacía.
 
 ## Garantías del push
 

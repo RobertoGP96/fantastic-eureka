@@ -20,7 +20,7 @@
 //   · Un contacto con deudas NO se elimina (la FK Debt→Contact es RESTRICT):
 //     se eliminan antes sus deudas o se fusiona con otro contacto.
 //   · El pull móvil solo entrega filas con `updatedAt` nuevo. El SET NULL de
-//     Postgres (planes de un contacto borrado) no lo toca, así que cada fila
+//     Postgres (planes y facturas de un contacto borrado) no lo toca, así que cada fila
 //     que cambia de contacto se actualiza A MANO con `updatedAt` explícito.
 
 import { Prisma } from "@prisma/client";
@@ -239,6 +239,11 @@ export async function deleteContact(
         where: { contactId: id, userId },
         data: { contactId: null, updatedAt: new Date() },
       });
+      // Sus facturas, igual: siguen existiendo sin contacto.
+      await tx.invoice.updateMany({
+        where: { contactId: id, userId },
+        data: { contactId: null, updatedAt: new Date() },
+      });
       await tx.contact.delete({ where: { id, userId } });
       await recordTombstone(tx, userId, "contact", id);
     });
@@ -267,8 +272,8 @@ export async function deleteContact(
 }
 
 /**
- * Fusiona `sourceId` EN `targetId`: sus deudas y mensualidades pasan al
- * destino, el destino hereda el teléfono/nota que le falten y el origen se
+ * Fusiona `sourceId` EN `targetId`: sus deudas, mensualidades y facturas
+ * pasan al destino, el destino hereda el teléfono/nota que le falten y el origen se
  * elimina. Pensado para limpiar duplicados.
  */
 export async function mergeContacts(
@@ -308,6 +313,10 @@ export async function mergeContacts(
         data: { contactId: targetId, updatedAt: now },
       });
       const plans = await tx.paymentPlan.updateMany({
+        where: { contactId: sourceId, userId },
+        data: { contactId: targetId, updatedAt: now },
+      });
+      await tx.invoice.updateMany({
         where: { contactId: sourceId, userId },
         data: { contactId: targetId, updatedAt: now },
       });

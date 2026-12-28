@@ -93,3 +93,44 @@ describe("OP_HANDLERS · contactos", () => {
     ]);
   });
 });
+
+describe("OP_HANDLERS · facturas y comprobantes", () => {
+  it("la factura y su pago solo con comprobante conservan los ids del teléfono", async () => {
+    const fake = createFakeDb({ currency: [CUP] });
+    const ctx = { db: fake.tx, userId: "u1" };
+
+    await OP_HANDLERS["invoice.create"](
+      ctx,
+      {
+        direction: "PAYABLE",
+        description: "Luz",
+        currencyId: "cup",
+        total: "500",
+      },
+      { id: "movil-factura-01" }
+    );
+    const result = await OP_HANDLERS["invoice.payWithReceipt"](
+      ctx,
+      {
+        invoiceId: "movil-factura-01",
+        amount: "500",
+        receipt: { reference: "TR-1" },
+      },
+      {
+        id: "movil-pago-0001",
+        receiptId: "movil-recibo-01",
+        linkId: "movil-vinculo-1",
+      }
+    );
+
+    expect(result).toMatchObject({ success: true, data: { settled: true } });
+    expect(fake.rows.receipt).toMatchObject([{ id: "movil-recibo-01" }]);
+    expect(fake.rows.receiptLink).toMatchObject([
+      {
+        id: "movil-vinculo-1",
+        receiptId: "movil-recibo-01",
+        invoicePaymentId: "movil-pago-0001",
+      },
+    ]);
+  });
+});

@@ -13,6 +13,7 @@ import { DebtForm } from "@/components/debt-form";
 import { PanelDrawer } from "@/components/form-drawer";
 import { Page, PageBody } from "@/components/page";
 import { PanelButton } from "@/components/panel-button";
+import { ClosedInvoiceRow, InvoiceCard } from "@/components/invoice-card";
 import { EndedPlanRow, PlanCard } from "@/components/plan-card";
 import { PlanForm } from "@/components/plan-form";
 import { ScreenHeader } from "@/components/screen-header";
@@ -37,6 +38,8 @@ import {
 } from "@/lib/debt-cards";
 import { compareDebtsByUrgency } from "@/lib/debts-core";
 import { loadDebtFormOptions } from "@/lib/form-options";
+import { INVOICE_CARD_INCLUDE, toInvoiceCard } from "@/lib/invoice-cards";
+import { compareInvoicesByUrgency } from "@/lib/invoices-core";
 import { comparePlansByUrgency } from "@/lib/plans-core";
 import { toTxRow } from "@/lib/tx-rows";
 import { cn } from "@/lib/utils";
@@ -77,7 +80,13 @@ export default async function ContactoDetallePage({
   });
   if (!contact) notFound();
 
-  const [debtRows, planRows, formOptions, movements] = await Promise.all([
+  const [
+    debtRows,
+    planRows,
+    invoiceRows,
+    formOptions,
+    movements,
+  ] = await Promise.all([
     prisma.debt.findMany({
       where: { userId: user.id, contactId: contact.id },
       include: DEBT_CARD_INCLUDE,
@@ -92,16 +101,22 @@ export default async function ContactoDetallePage({
       include: PLAN_CARD_INCLUDE,
       orderBy: { createdAt: "desc" },
     }),
+    prisma.invoice.findMany({
+      where: { userId: user.id, contactId: contact.id },
+      include: INVOICE_CARD_INCLUDE,
+      orderBy: [{ issuedAt: "desc" }, { createdAt: "desc" }],
+    }),
     loadDebtFormOptions(user.id),
     // El dinero que de verdad se movió con esta persona: abonos a sus deudas
     // y cuotas de sus mensualidades (misma condición que la consulta de
-    // planes). Un movimiento cuya deuda se eliminó pierde el vínculo y deja
+    // planes) y pagos de sus facturas. Un movimiento cuya deuda se eliminó pierde el vínculo y deja
     // de salir aquí; sigue en la cuenta.
     prisma.transaction.findMany({
       where: {
         userId: user.id,
         OR: [
           { debtPayment: { debt: { contactId: contact.id } } },
+          { invoicePayment: { invoice: { contactId: contact.id } } },
           {
             installment: {
               plan: {
@@ -138,11 +153,19 @@ export default async function ContactoDetallePage({
     .filter((plan) => plan.active)
     .sort(comparePlansByUrgency);
   const endedPlans = plans.filter((plan) => !plan.active);
+  const invoices = invoiceRows.map(toInvoiceCard);
+  const openInvoices = invoices
+    .filter((invoice) => invoice.status === "OPEN")
+    .sort(compareInvoicesByUrgency);
+  const closedInvoices = invoices.filter(
+    (invoice) => invoice.status !== "OPEN"
+  );
   // Las que quedarían «Sin contacto» al eliminarlo (las de deudas no cuentan:
   // con deudas no se puede eliminar).
   const loosePlanCount = planRows.filter((plan) => !plan.debtId).length;
 
-  // Saldo pendiente por moneda, separado en «me debe» y «le debo».
+  // Saldo pendiente de sus DEUDAS por moneda (las facturas van aparte, en su
+  // sección), separado en «me debe» y «le debo».
   const currencyById = new Map(debts.map((d) => [d.currencyId, d.currency]));
   const balances = contactBalances(debts);
   const totalsFor = (
@@ -165,13 +188,16 @@ export default async function ContactoDetallePage({
 
   const self = { id: contact.id, name: contact.name };
   const others = formOptions.contacts.filter((c) => c.id !== contact.id);
-  const isEmpty = debts.length === 0 && plans.length === 0;
+  const isEmpty =
+    debts.length === 0 && plans.length === 0 && invoices.length === 0;
 
   const summary = [
     openDebts.length > 0 &&
       countLabel(openDebts.length, "deuda abierta", "deudas abiertas"),
     activePlans.length > 0 &&
       countLabel(activePlans.length, "mensualidad", "mensualidades"),
+    openInvoices.length > 0 &&
+      countLabel(openInvoices.length, "factura pendiente", "facturas pendientes"),
   ].filter(Boolean);
 
   return (
@@ -279,6 +305,7 @@ export default async function ContactoDetallePage({
                   contactName={contact.name}
                   debtCount={debts.length}
                   planCount={loosePlanCount}
+                  invoiceCount={invoices.length}
                   canMerge={others.length > 0}
                 />
               </div>
@@ -288,7 +315,8 @@ export default async function ContactoDetallePage({
             <>
               {isEmpty && (
                 <Card className="py-8 text-center text-sm text-muted">
-                  Todavía no hay deudas ni mensualidades con {contact.name}.
+                  Todavía no hay deudas, mensualidades ni facturas con{" "}
+                  {contact.name}.
                 </Card>
               )}
 
@@ -320,7 +348,18 @@ export default async function ContactoDetallePage({
                 </Section>
               )}
 
-              {closedDebts.length + endedPlans.length > 0 && (
+              {openInvoices.length > 0 && (
+                <Section title="Facturas">
+                  <Card padding="none" className={LIST}>
+                    {openInvoices.map((invoice) => (
+                      <InvoiceCard key={invoice.id} invoice={invoice} stacked />
+                    ))}
+                  </Card>
+                </Section>
+              )}
+
+              {closedDebts.length + endedPlans.length + closedInvoices.length >
+                0 && (
                 <Section title="Historial">
                   <Card padding="none" className={LIST}>
                     {closedDebts.map((debt) => (
@@ -329,6 +368,9 @@ export default async function ContactoDetallePage({
                     {endedPlans.map((plan) => (
                       <EndedPlanRow key={plan.id} plan={plan} hideContact />
                     ))}
+                    {closedInvoices.map((invoice) => (
+                      <ClosedInvoiceRow key={invoice.id} invoice={invoice} />
+                    ))}
                   </Card>
                 </Section>
               )}
@@ -336,7 +378,7 @@ export default async function ContactoDetallePage({
               {txRows.length > 0 && (
                 <Section
                   title="Movimientos recientes"
-                  description="Abonos y cuotas registrados con este contacto."
+                  description="Abonos, cuotas y pagos de facturas con este contacto."
                 >
                   <TxList rows={txRows} />
                 </Section>

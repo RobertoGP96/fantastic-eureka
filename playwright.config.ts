@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import { STORAGE_STATE } from "./e2e/helpers";
+import { STORAGE_PORT, TEST_STORAGE_ENV } from "./e2e/storage-env";
 import { TEST_DATABASE_URL, TEST_DIRECT_URL } from "./e2e/test-db";
 
 // E2E contra el dev server real (puerto 3002) con BD Postgres aislada: la
@@ -64,25 +65,34 @@ export default defineConfig({
       dependencies: ["setup"],
     },
   ],
-  webServer: {
-    // La BD se prepara en el propio comando: el webServer arranca ANTES que
-    // globalSetup y el health-check de "/" ya necesita la BD lista.
-    command: "pnpm exec tsx e2e/setup-db.ts && pnpm dev",
-    url: BASE_URL,
-    reuseExistingServer: false,
-    timeout: 180_000,
-    // Los tiempos de cada petición del dev server (`POST /deudas/… in N ms`)
-    // salen por stdout y Playwright los descarta por defecto: con ellos se ve
-    // si un paso lento fue el servidor o el cliente.
-    stdout: "pipe",
-    // Las DOS URLs: el runtime usa DATABASE_URL (pooler) y las migraciones
-    // DIRECT_URL; si faltara la segunda, `migrate deploy` iría al schema real.
-    env: {
-      DATABASE_URL: TEST_DATABASE_URL,
-      DIRECT_URL: TEST_DIRECT_URL,
-      APP_TIME_ZONE: TIME_ZONE,
-      // El setup registra su usuario por /auth/registro.
-      ALLOW_REGISTRATION: "true",
+  webServer: [
+    {
+      // Almacén de archivos de mentira: nada llega al bucket real.
+      command: "pnpm exec tsx e2e/fake-storage.ts",
+      url: `http://127.0.0.1:${STORAGE_PORT}/`,
+      reuseExistingServer: false,
     },
-  },
+    {
+      // La BD se prepara en el propio comando: el webServer arranca ANTES que
+      // globalSetup y el health-check de "/" ya necesita la BD lista.
+      command: "pnpm exec tsx e2e/setup-db.ts && pnpm dev",
+      url: BASE_URL,
+      reuseExistingServer: false,
+      timeout: 180_000,
+      // Los tiempos de cada petición del dev server (`POST /deudas/… in N ms`)
+      // salen por stdout y Playwright los descarta por defecto: con ellos se ve
+      // si un paso lento fue el servidor o el cliente.
+      stdout: "pipe",
+      // Las DOS URLs: el runtime usa DATABASE_URL (pooler) y las migraciones
+      // DIRECT_URL; si faltara la segunda, `migrate deploy` iría al schema real.
+      env: {
+        DATABASE_URL: TEST_DATABASE_URL,
+        DIRECT_URL: TEST_DIRECT_URL,
+        APP_TIME_ZONE: TIME_ZONE,
+        // El setup registra su usuario por /auth/registro.
+        ALLOW_REGISTRATION: "true",
+        ...TEST_STORAGE_ENV,
+      },
+    },
+  ],
 });

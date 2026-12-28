@@ -24,8 +24,9 @@ export interface InstallmentNotice {
   subtitle: string;
   amountText: string;
   dueText: string;
-  /** Tipo del plan (COLLECT | PAY): decide la flecha y el color de la fila. */
+  /** El dinero entra o sale (COLLECT | PAY): decide la flecha y el color de la fila. */
   kind: string;
+  source: "installment" | "invoice";
   /** Urgencia en tres niveles, la misma del badge de las listas. */
   dueTone: DueTone;
   overdue: boolean;
@@ -43,9 +44,10 @@ export function NotificationsBellFallback() {
   );
 }
 
-/** Campana de notificaciones con las mensualidades por vencer o vencidas. */
+/** Campana con las cuotas y facturas por vencer o vencidas. */
 export function NotificationsBell({ items }: { items: InstallmentNotice[] }) {
   const overdueCount = items.filter((item) => item.overdue).length;
+  const hasInvoices = items.some((item) => item.source === "invoice");
 
   return (
     <DropdownMenu>
@@ -56,8 +58,8 @@ export function NotificationsBell({ items }: { items: InstallmentNotice[] }) {
             items.length === 0
               ? "Notificaciones"
               : `Notificaciones: ${items.length} ${
-                  items.length === 1 ? "mensualidad" : "mensualidades"
-                } por vencer`
+                  items.length === 1 ? "vencimiento" : "vencimientos"
+                }`
           }
           className={TRIGGER_CLASS}
         >
@@ -83,7 +85,7 @@ export function NotificationsBell({ items }: { items: InstallmentNotice[] }) {
         className="max-h-[70vh] w-[300px] overflow-y-auto"
       >
         <DropdownMenuLabel className="text-sm font-semibold text-heading">
-          Mensualidades por vencer
+          Próximos vencimientos
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {items.length === 0 ? (
@@ -131,7 +133,6 @@ export function NotificationsBell({ items }: { items: InstallmentNotice[] }) {
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          {/* El menú va de mensualidades por vencer: su «ver todo» también. */}
           <Link
             href="/mensualidades"
             className="justify-center text-xs font-semibold text-brand-ink"
@@ -139,6 +140,16 @@ export function NotificationsBell({ items }: { items: InstallmentNotice[] }) {
             Ver mensualidades
           </Link>
         </DropdownMenuItem>
+        {hasInvoices && (
+          <DropdownMenuItem asChild>
+            <Link
+              href="/facturas"
+              className="justify-center text-xs font-semibold text-brand-ink"
+            >
+              Ver facturas
+            </Link>
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

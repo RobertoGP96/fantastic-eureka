@@ -28,6 +28,14 @@ export const TOMBSTONE_COLLECTIONS = [
   // Un contacto borrado nunca tiene deudas (se bloquea); sus mensualidades
   // sueltas quedan sin contacto y llegan además por pull con contactId null.
   "contact",
+  // Sus pagos caen en cascada; los movimientos se conservan.
+  "invoice",
+  // Solo los pagos SIN movimiento, que se quitan por separado; los demás caen
+  // con su movimiento o con su factura.
+  "invoicePayment",
+  "receipt",
+  // Vínculo quitado a mano; si se borra uno de los dos lados cae en cascada.
+  "receiptLink",
 ] as const;
 
 export type TombstoneCollection = (typeof TOMBSTONE_COLLECTIONS)[number];

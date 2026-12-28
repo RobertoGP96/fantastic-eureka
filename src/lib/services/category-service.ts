@@ -96,7 +96,7 @@ export async function deleteCategory(
   try {
     const category = await db.category.findFirst({
       where: { id: parsed.data, userId },
-      include: { _count: { select: { transactions: true } } },
+      include: { _count: { select: { transactions: true, invoices: true } } },
     });
     if (!category) return { success: false, error: "Categoría no encontrada" };
     // Con movimientos asociados no se borra: se perdería la clasificación
@@ -105,6 +105,13 @@ export async function deleteCategory(
       return {
         success: false,
         error: "Tiene movimientos asociados; ocúltala en su lugar",
+      };
+    }
+
+    if (category._count.invoices > 0) {
+      return {
+        success: false,
+        error: "Tiene facturas asociadas; ocúltala en su lugar",
       };
     }
 

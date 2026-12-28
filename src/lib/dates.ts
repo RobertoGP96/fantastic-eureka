@@ -55,6 +55,11 @@ export function toLocalDateISO(date: Date = new Date()): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+/** Valor de un `<input type="date">` → mediodía local de ese día. */
+export function dateInputToDate(value: string): Date | undefined {
+  return value ? new Date(`${value}T12:00:00`) : undefined;
+}
+
 /** Último instante del día local de `date` (para límites inclusivos por día). */
 export function endOfLocalDay(date: Date): Date {
   const end = new Date(date);
