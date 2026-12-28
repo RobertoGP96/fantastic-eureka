@@ -17,7 +17,8 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
 - `pnpm db:deploy` — `prisma migrate deploy` (producción; no corre en build)
 - Deploy: Vercel (build = `prisma generate && next build`); env vars
   DATABASE_URL, DIRECT_URL y ALLOW_REGISTRATION=true (registro abierto;
-  app multi-tenant, `false` solo para cerrar el alta en instancias privadas)
+  app multi-tenant, `false` solo para cerrar el alta en instancias privadas);
+  opcional ELTOQUE_API_KEY (gadget «Tasas elTOQUE»)
 - `pnpm test:e2e` — Playwright E2E (levanta su propio dev server contra el
   schema `caja_e2e` de Neon, que recrea en cada corrida; requiere puerto
   3002 LIBRE — parar `pnpm dev` antes)
@@ -378,6 +379,25 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   denominaciones activas muestra un `EmptyState` que enlaza a
   `/monedas/[currencyId]`. Vocabulario: «arqueo» es el acto de contar UNA
   caja («Hacer arqueo»); «Conteo de efectivo» es la sección.
+- **Buscador general** (`src/components/global-search.tsx`): campo en la barra
+  superior de escritorio (Ctrl/Cmd+K) y, en móvil, bajo la cabecera de Inicio;
+  los resultados salen SIEMPRE en un popover bajo el campo (petición del
+  usuario, 2026-12-26), no en una página ni en un modal. Desde 2 letras busca
+  en cuentas, contactos (también por teléfono), deudas, mensualidades,
+  movimientos (nota, categoría, cuentas, tipo o monto exacto), categorías
+  (enlazan a sus movimientos) y monedas: 5 por grupo. Las páginas («Ir a»,
+  `SEARCH_PAGES`) se resuelven en el cliente: una página nueva se añade ahí.
+  Patrón combobox: el foco no sale del campo, y cada resultado es un `<Link
+  role="option">`. Lógica pura en `src/lib/search-core.ts` y consultas en
+  `services/search-service.ts` (con tests los dos). Lo corto se compara en
+  memoria sin acentos; los movimientos se filtran en la BD, que SÍ distingue
+  acentos: por eso `accentVariants` prueba las grafías con tilde y «ñ», y
+  `escapeLike` escapa `%` y `_` (Prisma no lo hace). Se pide por `POST
+  /api/buscar` y no por server action (se cancela al seguir tecleando) ni por
+  GET (lo buscado no debe quedar en la URL). Aspecto compacto y minimalista
+  a petición del usuario (2026-12-28): relleno `subtle` sin borde, 32 px y
+  `max-w-56` con ratón (40 px y texto de 16 px en táctil), teselas de 28 px
+  y popover de 22rem; no volver al `Input` con borde de los formularios.
 - **Notificaciones de vencimientos**: campana con las cuotas PENDING y las
   facturas pendientes vencidas o que vencen en ≤7 días
   (`upcomingInstallments` + `upcomingInvoices`, mezcladas por fecha en
@@ -607,6 +627,21 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   par se calcula con su inverso»; la variación es un `Badge` neutro (sin
   verde/rojo) en el `hint` del `StatCard`; «Historial del par» lista los últimos
   30 (`HISTORY_ROWS`) y el gráfico usa todos los puntos.
+- **Tasas de elTOQUE** (gadget `eltoqueRates` de Inicio, «Tasas elTOQUE»;
+  2026-12-28): tasas del mercado informal, SOLO informativas por decisión del
+  usuario — no son `ExchangeRate` ni entran en saldos, métricas o
+  conversiones. API v2 de elTOQUE (`/v2/tasas` y `/v2/historico`, 30 días;
+  spec en `https://tasas.eltoque.com/static/swagger.json`) con UNA clave por
+  instancia, `ELTOQUE_API_KEY`: sin ella el botón de alta sale deshabilitado
+  («Sin configurar en el servidor»). Lógica pura y catálogo de monedas
+  (`ELTOQUE_RATES`; MLC no está: elTOQUE dejó de publicarla) en
+  `src/lib/eltoque-core.ts`, petición en `src/lib/eltoque.ts` y vista en
+  `src/components/eltoque-widget.tsx`, todos con tests. La caché es propia y
+  en memoria (`src/lib/stale-cache.ts`: 10 min las tasas, 1 h el histórico, y
+  sirve el último dato bueno si la API falla), no el Data Cache de Next, que
+  cada `revalidatePath("/")` invalidaría. Es el único gadget con su propio
+  `<Suspense>`: elTOQUE lento no puede retener Inicio. Citar la fuente en el
+  pie es condición de uso de la API: no quitarla.
 - **Dashboard**: métricas en `src/lib/metrics.ts` (Prisma) sobre la lógica
   pura testeable de `src/lib/metrics-core.ts` (agrupación mensual y conversión
   a base). Inicio abre con 4 KPIs (`StatCard`): «Saldo total ≈ base»
@@ -960,7 +995,8 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
 - **Navegación**: escritorio = `src/components/app-sidebar.tsx` (Sidebar
   shadcn colapsable a iconos, estado en cookie `sidebar_state`, atajo
   Ctrl/Cmd+B) con los grupos General / Compromisos / Efectivo / Ajustes y el
-  bloque de usuario con menú; barra superior con breadcrumb y campana. El
+  bloque de usuario con menú; barra superior con breadcrumb, buscador y
+  campana. El
   sidebar NO lleva botón ni entrada «Registrar»: se quitó a petición del
   usuario (2026-11-27) y está PROHIBIDO volver a añadirlo, ni fijo arriba ni
   como ítem de un grupo (lo vigila `app-sidebar.test.tsx`). En escritorio se
@@ -1011,8 +1047,11 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   monta un drawer de verdad mockea `@/components/form-drawer` y/o
   `@/components/confirm-drawer` (vaul necesita `matchMedia`, que jsdom no
   trae) — también todo test que renderice `SettleInstallment`, directo o
-  vía `PlanCard`; los menús de Radix piden polyfill de `ResizeObserver` y
-  `scrollIntoView` y se abren con teclado (foco + Enter).
+  vía `PlanCard`. Para probar un `ConfirmDrawer` REAL basta doblar el
+  drawer que lo aloja: `vi.mock("@/components/form-drawer", () =>
+  import("@/test/form-drawer-double"))`. Los menús de Radix piden polyfill
+  de `ResizeObserver` y `scrollIntoView` y se abren con teclado (foco +
+  Enter).
 - Tests con refresco de página: `createRouterDouble()`
   (`src/test/router-double.tsx`) da `{refresh, Page, settle({changed})}` —
   el mock de `router.refresh` se enchufa a `router.refresh`, el formulario

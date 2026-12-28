@@ -12,6 +12,7 @@ import { getAccountIcon } from "@/lib/account-icons";
 import { RegisterTrigger } from "@/components/register-trigger";
 import { BrandMark } from "@/components/brand-mark";
 import { Page, PageBody } from "@/components/page";
+import { GlobalSearch } from "@/components/global-search";
 import { ScreenHeader } from "@/components/screen-header";
 import { SectionHeader } from "@/components/section-header";
 import { StatCard, StatGrid } from "@/components/stat-card";
@@ -68,10 +69,12 @@ import {
   loadPlanCards,
 } from "@/components/commitment-widgets";
 import { BentoPanel } from "@/components/bento-panel";
+import { EltoqueRatesCell } from "@/components/eltoque-widget";
 import { openDebtsOverview, upcomingInstallments } from "@/lib/debts";
 import { upcomingInvoices } from "@/lib/invoices";
 import { ACCOUNT_TYPE_LABELS, type AccountType } from "@/lib/domain";
 import { dashboardMetrics } from "@/lib/metrics";
+import { isEltoqueConfigured } from "@/lib/eltoque";
 import { fmtMinor, fmtMinorParts } from "@/lib/format";
 import { invertRateScaled } from "@/lib/money";
 import { activePlansOverview } from "@/lib/plans";
@@ -301,6 +304,8 @@ export default async function HomePage() {
           />
         );
       }
+      case "eltoqueRates":
+        return <EltoqueRatesCell key={key} widget={widget} />;
       case "debtsSummary":
         return (
           <WidgetGuard
@@ -606,6 +611,7 @@ export default async function HomePage() {
               currencies={currencies}
               debts={[...debtOptions.values()]}
               plans={[...planOptions.values()]}
+              eltoque={isEltoqueConfigured()}
               // Secciones que hoy no tienen nada que mostrar: el
               // personalizador lo dice («Sin datos por ahora») en vez de
               // dejar creer que el interruptor no funciona.
@@ -623,7 +629,10 @@ export default async function HomePage() {
             </div>
           </>
         }
-      />
+      >
+        {/* En escritorio el buscador está en la barra superior. */}
+        <GlobalSearch className="md:hidden" />
+      </ScreenHeader>
 
       <PageBody className="gap-6">
         {missingRates.size > 0 && (

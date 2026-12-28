@@ -2,6 +2,12 @@
 // orden, qué cuentas lista la sección Cuentas y qué gadgets añadió el
 // usuario. Lógica pura sin React ni Prisma para poder testearla; se
 // persisten serializadas en `User.dashboardPrefs` (null = defaults).
+import {
+  DEFAULT_ELTOQUE_CODES,
+  ELTOQUE_RATES,
+  pickEltoqueCodes,
+  type EltoqueCode,
+} from "@/lib/eltoque-core";
 
 /**
  * Secciones fijas del dashboard en su orden por defecto. El rótulo es el
@@ -24,6 +30,7 @@ export const WIDGET_TYPES = [
   "accountCard",
   "currencyTotals",
   "ratePair",
+  "eltoqueRates",
   "incomeCard",
   "activityMap",
   "debtsSummary",
@@ -38,6 +45,7 @@ export const WIDGET_TYPE_LABELS: Record<WidgetType, string> = {
   accountCard: "Tarjeta de cuenta",
   currencyTotals: "Totales por moneda",
   ratePair: "Tasa de cambio",
+  eltoqueRates: "Tasas elTOQUE",
   incomeCard: "Resumen de ingresos",
   activityMap: "Mapa de actividad",
   debtsSummary: "Resumen de deudas",
@@ -60,6 +68,7 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
   accountCard: "sm",
   currencyTotals: "md",
   ratePair: "sm",
+  eltoqueRates: "sm",
   incomeCard: "md",
   // Un año de semanas pide ancho: por defecto ocupa la fila entera.
   activityMap: "lg",
@@ -126,6 +135,8 @@ export interface DashboardWidget {
   /** ratePair: par origen→destino. */
   fromCurrencyId?: string;
   toCurrencyId?: string;
+  /** eltoqueRates: tasas que muestra (códigos de la API de elTOQUE). */
+  rateCodes?: EltoqueCode[];
   /** incomeCard: variante visual. */
   variant?: IncomeCardVariant;
   /** incomeCard: serie que dibuja el gráfico. */
@@ -228,6 +239,15 @@ function normalizeWidget(item: unknown): DashboardWidget | null {
       return null;
     }
     return { id: raw.id, type, size, fromCurrencyId, toCurrencyId };
+  }
+  if (type === "eltoqueRates") {
+    // Sin la clave, las de por defecto; con una lista en la que no queda
+    // ninguna conocida, el gadget no tendría nada que pintar.
+    const rateCodes = Array.isArray(raw.rateCodes)
+      ? pickEltoqueCodes(raw.rateCodes)
+      : [...DEFAULT_ELTOQUE_CODES];
+    if (rateCodes.length === 0) return null;
+    return { id: raw.id, type, size, rateCodes };
   }
   if (type === "incomeCard") {
     return {
@@ -369,6 +389,8 @@ export interface WidgetOptions {
   debtIds: readonly string[];
   /** Mensualidades activas. */
   planIds: readonly string[];
+  /** El servidor tiene Clave API de elTOQUE. */
+  eltoque: boolean;
 }
 
 /**
@@ -384,6 +406,8 @@ export function widgetTypeBlocker(
       return options.accountIds.length === 0 ? "Sin cuentas" : null;
     case "ratePair":
       return options.currencyIds.length < 2 ? "Hacen falta dos monedas" : null;
+    case "eltoqueRates":
+      return options.eltoque ? null : "Sin configurar en el servidor";
     case "debtCard":
       return options.debtIds.length === 0 ? "Sin deudas abiertas" : null;
     case "planCard":
@@ -414,6 +438,8 @@ export function defaultWidgetDraft(
         fromCurrencyId: options.currencyIds[0],
         toCurrencyId: options.currencyIds[1],
       };
+    case "eltoqueRates":
+      return { ...base, rateCodes: [...DEFAULT_ELTOQUE_CODES] };
     case "incomeCard":
       return {
         ...base,
@@ -453,6 +479,10 @@ export function widgetDraftIssue(widget: DashboardWidget): string | null {
         widget.fromCurrencyId !== widget.toCurrencyId
         ? null
         : "Elige dos monedas distintas";
+    case "eltoqueRates":
+      return widget.rateCodes?.length === 0
+        ? "Elige al menos una tasa"
+        : null;
     case "debtCard":
       return widget.debtId ? null : "Elige una deuda";
     case "planCard":
@@ -488,6 +518,11 @@ export function widgetLabel(
       const from = names.currency(widget.fromCurrencyId ?? "") ?? "?";
       const to = names.currency(widget.toCurrencyId ?? "") ?? "?";
       return `Tasa ${from} → ${to}`;
+    }
+    case "eltoqueRates": {
+      const codes = widget.rateCodes ?? DEFAULT_ELTOQUE_CODES;
+      const labels = ELTOQUE_RATES.filter((rate) => codes.includes(rate.code));
+      return `elTOQUE · ${labels.map((rate) => rate.label).join(", ")}`;
     }
     case "incomeCard":
       if (widget.title) return widget.title;

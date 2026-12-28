@@ -130,6 +130,7 @@ function customizer(
       currencies={CURRENCIES}
       debts={DEBTS}
       plans={PLANS}
+      eltoque
       {...props}
     />
   );
@@ -636,6 +637,48 @@ describe("DashboardCustomizer: guardar", () => {
       expect(mocks.saveDashboardPrefs).toHaveBeenCalledWith(
         defaultDashboardPrefs()
       )
+    );
+  });
+});
+
+describe("DashboardCustomizer: tasas de elTOQUE", () => {
+  const check = (name: string) => screen.getByRole("checkbox", { name });
+
+  it("se eligen las tasas y se guardan en el orden del catálogo", async () => {
+    mocks.saveDashboardPrefs.mockResolvedValue({ success: true });
+    open();
+    fireEvent.click(button("Tasas elTOQUE"));
+    expect(check("USD · Dólar")).toBeChecked();
+    fireEvent.click(check("BTC · Bitcoin"));
+    fireEvent.click(check("Zelle · Pago en USD"));
+    fireEvent.click(check("EUR · Euro"));
+    fireEvent.click(button("Añadir"));
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(mocks.saveDashboardPrefs).toHaveBeenCalled());
+    expect(mocks.saveDashboardPrefs.mock.calls[0][0].widgets).toEqual([
+      expect.objectContaining({
+        type: "eltoqueRates",
+        rateCodes: ["USD", "CLA", "ZELLE", "BTC"],
+      }),
+    ]);
+  });
+
+  it("sin ninguna tasa no se puede añadir", () => {
+    open();
+    fireEvent.click(button("Tasas elTOQUE"));
+    for (const name of ["USD · Dólar", "EUR · Euro", "Clásica · Tarjeta en USD"]) {
+      fireEvent.click(check(name));
+    }
+    expect(screen.getByText("Elige al menos una tasa.")).toBeInTheDocument();
+    expect(button("Añadir")).toBeDisabled();
+  });
+
+  it("sin Clave API en el servidor el botón explica por qué no se puede", () => {
+    open({ eltoque: false });
+    expect(button(/Tasas elTOQUE/)).toBeDisabled();
+    expect(button(/Tasas elTOQUE/)).toHaveTextContent(
+      "Sin configurar en el servidor"
     );
   });
 });

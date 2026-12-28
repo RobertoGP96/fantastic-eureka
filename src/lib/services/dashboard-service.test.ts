@@ -97,6 +97,7 @@ describe("saveDashboardPrefs", () => {
       { id: "w7", type: "debtCard", size: "sm", debtId: "debt-1" },
       { id: "w8", type: "plansSummary", size: "lg", planKind: "pay", rows: 0 },
       { id: "w9", type: "planCard", size: "md", planId: "plan-1" },
+      { id: "w10", type: "eltoqueRates", size: "lg", rateCodes: ["USD", "ZELLE"] },
     ];
 
     const result = await saveDashboardPrefs(ctx(fake), input(widgets));
