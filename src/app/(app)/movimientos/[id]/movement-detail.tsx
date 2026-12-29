@@ -10,9 +10,15 @@ import { EntityAvatar } from "@/components/entity-avatar";
 import { Page, PageBody } from "@/components/page";
 import { ScreenHeader } from "@/components/screen-header";
 import { SectionHeader } from "@/components/section-header";
-import { StatCard } from "@/components/stat-card";
-import { txKindIcon } from "@/components/tx-list";
-import { Badge } from "@/components/ui/badge";
+import {
+  Ticket,
+  TicketBody,
+  TicketCut,
+  TicketNote,
+  TicketRow,
+  TicketStub,
+} from "@/components/ticket";
+import { TX_TONE_CLASS, txKindIcon, txTone } from "@/components/tx-list";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { DeleteEntityButton } from "@/components/delete-entity-button";
@@ -116,33 +122,6 @@ export interface MovementDetailData {
     account: { id: string; name: string };
   }[];
 }
-
-function DetailRow({
-  label,
-  numeric = false,
-  children,
-}: {
-  label: string;
-  /** Cifras tabulares (montos y tasas). */
-  numeric?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 px-4 py-3">
-      <span className="flex-none text-sm text-muted">{label}</span>
-      <span
-        className={`min-w-0 text-right text-sm font-medium break-words text-heading ${
-          numeric ? "money" : ""
-        }`}
-      >
-        {children}
-      </span>
-    </div>
-  );
-}
-
-// Lista de filas divididas dentro de UNA tarjeta, como el resto de listas.
-const ROWS_CARD = "divide-y divide-line-2 overflow-hidden";
 
 // Tesela cuadrada de icono. Los tonos salen del mapa único de compromisos
 // (verde = me deben / cobro, acento = debo / pago, neutro = ya cerrado); el
@@ -295,147 +274,151 @@ export function MovementDetail({
       />
 
       <PageBody>
-        {/* Misma anatomía que el detalle de cuenta: la cifra abre la columna
-            principal y lo relacionado y el borrado van en la lateral (en
-            móvil, debajo, en este mismo orden).
+        {/* El movimiento es un ticket: a la izquierda y estrecho, como el
+            papel; lo relacionado y el borrado van a su derecha (en móvil,
+            debajo, en este mismo orden).
             grid-cols-1: en móvil la columna tiene mínimo 0, así ningún hijo
             suelto la ensancha más allá de la pantalla. */}
         <div className="grid grid-cols-1 gap-5 @4xl/main:grid-cols-12 @4xl/main:items-start">
-          <div className="flex min-w-0 flex-col gap-5 @4xl/main:col-span-8">
-            {/* El tipo es el rótulo de la cifra; la insignia dice de qué
-                cuenta sale o a cuál entra. El monto NO se repite en las filas
-                de abajo. Positivo en verde, como en los listados. */}
-            <StatCard
-              size="lg"
+          {/* El rótulo de la cifra es el tipo y el monto NO se repite en las
+              filas. Positivo en verde, como en los listados. */}
+          <Ticket className="mx-auto w-full max-w-lg @4xl/main:col-span-5 @4xl/main:max-w-none">
+            <TicketStub
+              icon={
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "flex size-9 items-center justify-center rounded-xl",
+                    TX_TONE_CLASS[txTone(tx.kind, signedMinor)]
+                  )}
+                >
+                  <KindIcon className="size-[18px]" />
+                </span>
+              }
               label={kindLabel}
               value={`${signedMinor > 0 ? "+" : ""}${amount.amount}`}
               unit={amount.code}
               tone={signedMinor > 0 ? "ok" : "default"}
-              hint={
-                <Badge className="max-w-full">
-                  <KindIcon className="size-3 flex-none" />
-                  <span className="truncate">
-                    {tx.account.name}
-                    {isTransfer && tx.counterAccount
-                      ? ` → ${tx.counterAccount.name}`
-                      : ""}
-                  </span>
-                </Badge>
-              }
             />
-
-            <Card padding="none" className={ROWS_CARD}>
-              <DetailRow label="Fecha">
+            <TicketCut />
+            <TicketBody>
+              <TicketRow label="Fecha">
                 {/* Formato corto: el largo («14 de diciembre de 2026 a las
                     18:30») no cabía en una línea a 375 px. */}
                 {fmtDateTime(tx.occurredAt)}
-              </DetailRow>
-              <DetailRow label={isTransfer ? "Cuenta de origen" : "Cuenta"}>
+              </TicketRow>
+              <TicketRow label={isTransfer ? "Cuenta de origen" : "Cuenta"}>
                 <Link
                   href={`/cuentas/${tx.account.id}`}
                   className="text-brand-ink hover:text-brand-mid"
                 >
                   {tx.account.name}
                 </Link>
-              </DetailRow>
+              </TicketRow>
               {isTransfer && tx.counterAccount && (
-                <DetailRow label="Cuenta de destino">
+                <TicketRow label="Cuenta de destino">
                   <Link
                     href={`/cuentas/${tx.counterAccount.id}`}
                     className="text-brand-ink hover:text-brand-mid"
                   >
                     {tx.counterAccount.name}
                   </Link>
-                </DetailRow>
+                </TicketRow>
               )}
               {receivedDiffers && (
-                <DetailRow label="Monto recibido" numeric>
+                <TicketRow label="Monto recibido" numeric>
                   {fmtMinor(tx.counterAmountMinor!, counterCurrency)}
-                </DetailRow>
+                </TicketRow>
               )}
               {crossCurrency && (
-                <DetailRow label="Monto original" numeric>
+                <TicketRow label="Monto original" numeric>
                   {fmtMinor(tx.counterAmountMinor!, tx.counterCurrency!)}
-                </DetailRow>
+                </TicketRow>
               )}
               {tx.rateScaled !== null &&
                 counterCurrency.code !== tx.currency.code && (
-                  <DetailRow label="Tasa aplicada" numeric>
+                  <TicketRow label="Tasa aplicada" numeric>
                     1 {tx.currency.code} = {fmtRate(tx.rateScaled)}{" "}
                     {counterCurrency.code}
-                  </DetailRow>
+                  </TicketRow>
                 )}
               {tx.category && (
-                <DetailRow label="Categoría">{tx.category.name}</DetailRow>
-              )}
-              {tx.note && tx.note !== title && (
-                // La nota va en bloque y alineada a la izquierda: a la
-                // derecha, un texto de varias líneas no se leía. Si ya hace
-                // de título (ajustes: «Saldo inicial») no se repite.
-                <div className="flex flex-col gap-1 px-4 py-3">
-                  <span className="text-sm text-muted">Nota</span>
-                  <p className="text-sm font-medium break-words whitespace-pre-line text-heading">
-                    {tx.note}
-                  </p>
-                </div>
+                <TicketRow label="Categoría">{tx.category.name}</TicketRow>
               )}
               {registeredLater && (
-                <DetailRow label="Registrado el">
+                <TicketRow label="Registrado el">
                   {fmtDateTime(tx.createdAt)}
-                </DetailRow>
+                </TicketRow>
               )}
-            </Card>
+            </TicketBody>
 
             {breakdownSides.length > 0 && (
-              <section>
-                <SectionHeader title="Desglose de denominaciones" />
-                <div className="flex flex-col gap-3">
-                  {breakdownSides.map((side) => {
-                    const isOrigin = side.account.id === tx.account.id;
-                    const sideCurrency = isOrigin
-                      ? tx.currency
-                      : counterCurrency;
-                    const enters = tx.kind === "INCOME" || !isOrigin;
-                    return (
-                      <Card
-                        key={side.account.id}
-                        padding="none"
-                        className={ROWS_CARD}
-                      >
-                        <div className="px-4 py-2.5 text-xs font-medium text-muted">
-                          {enters ? "Entra en" : "Sale de"} «{side.account.name}»
-                        </div>
-                        {side.lines.map((line) => (
-                          <div
-                            key={line.id}
-                            className="flex items-baseline justify-between gap-3 px-4 py-2.5"
-                          >
-                            <span className="money text-sm font-medium text-heading">
-                              {fmtMinor(line.denomination.valueMinor, sideCurrency)}
-                              <span className="font-normal text-muted">
-                                {" "}
-                                × {line.quantity}
-                              </span>
-                            </span>
-                            <span className="money text-sm font-semibold text-heading">
+              <TicketBody>
+                <section>
+                  <SectionHeader
+                    size="sm"
+                    title="Desglose de denominaciones"
+                    className="mb-2"
+                  />
+                  <div className="flex flex-col gap-3">
+                    {breakdownSides.map((side) => {
+                      const isOrigin = side.account.id === tx.account.id;
+                      const sideCurrency = isOrigin
+                        ? tx.currency
+                        : counterCurrency;
+                      const enters = tx.kind === "INCOME" || !isOrigin;
+                      return (
+                        <div
+                          key={side.account.id}
+                          className="flex flex-col gap-2"
+                        >
+                          <div className="text-xs text-muted">
+                            {enters ? "Entra en" : "Sale de"} «
+                            {side.account.name}»
+                          </div>
+                          {side.lines.map((line) => (
+                            <TicketRow
+                              key={line.id}
+                              variant="item"
+                              label={
+                                <span className="money">
+                                  {fmtMinor(
+                                    line.denomination.valueMinor,
+                                    sideCurrency
+                                  )}
+                                  <span className="font-normal text-muted">
+                                    {" "}
+                                    × {line.quantity}
+                                  </span>
+                                </span>
+                              }
+                            >
                               {fmtMinor(
                                 line.denomination.valueMinor * line.quantity,
                                 sideCurrency
                               )}
-                            </span>
-                          </div>
-                        ))}
-                      </Card>
-                    );
-                  })}
-                </div>
-              </section>
+                            </TicketRow>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              </TicketBody>
             )}
 
-            {receipts}
-          </div>
+            {/* Si la nota ya hace de título (ajustes: «Saldo inicial») no se
+                repite. */}
+            {tx.note && tx.note !== title && (
+              <TicketBody>
+                <TicketNote>{tx.note}</TicketNote>
+              </TicketBody>
+            )}
+          </Ticket>
 
-          <div className="flex min-w-0 flex-col gap-5 @4xl/main:col-span-4">
+          <div className="flex min-w-0 flex-col gap-5 @4xl/main:col-span-7">
+            {receipts}
+
             {(linkedDebt || linkedPlan || linkedInvoice) && (
               <Card padding="none" className="min-w-0 overflow-hidden">
                 <CardTitle className="px-4 pt-4 pb-3">Vinculado a</CardTitle>

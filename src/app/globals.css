@@ -303,6 +303,34 @@ html {
   display: none;
 }
 
+/* Borde inferior de un ticket (src/components/ticket.tsx): papel cortado en
+   zigzag. Dos capas con la misma máscara de dientes: debajo la del borde y,
+   subida lo que mide el trazo, la del papel. `round` ajusta el ancho del
+   diente para que siempre quepan enteros. Los dientes miden 7 px de los 8,5
+   de alto: el resto deja sitio al trazo en los valles. */
+.ticket-edge {
+  --teeth: conic-gradient(
+      from -45deg at bottom,
+      transparent,
+      black 1deg 89deg,
+      transparent 90deg
+    )
+    0 0 / 14px 100% round;
+  position: relative;
+  height: 8.5px;
+  background: var(--color-line);
+  mask: var(--teeth);
+}
+
+.ticket-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--color-card);
+  mask: var(--teeth);
+  transform: translateY(-1.5px);
+}
+
 /* Cifras monetarias alineadas en tablas, historiales y KPIs */
 .money {
   font-variant-numeric: tabular-nums;

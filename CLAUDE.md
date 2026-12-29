@@ -175,7 +175,7 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   progreso del abonado y badge de la próxima cuota (`DueBadge`);
   `ClosedDebtRow` dice de quién era («Por cobrar · <descripción>»).
   Detalle `/deudas/[id]`: badges de dirección y estado en la cabecera; el
-  `StatCard` resumen es «Pendiente» (abierta), «Total saldado» (saldada) o
+  `Ticket` resumen es «Pendiente» (abierta), «Total saldado» (saldada) o
   «Quedó sin cobrar/pagar» (resto); cada abono es UN enlace a
   `/movimientos/<transactionId>` con la cuenta y el monto con signo. El
   abono se registra en el drawer `abono` (`DebtPaymentForm` recibe
@@ -288,6 +288,8 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   «Nueva mensualidad». Lógica pura en `src/lib/plan-detail.ts` (con tests):
   `upcomingSchedule`, `totalInstallments`, `planEndReason`, `endDateLabel`.
   `PlanForm` esconde «Termina el» y no envía `endAt` con frecuencia ONCE.
+  «Próxima cuota» es un `Ticket` DENTRO de su `<section>`: talón con fecha y
+  monto, y el form de saldar bajo el corte.
   `SettleInstallment`: raíz `role="group"` («Cuota de <label>» o «Saldar
   cuota»); monto + botones son un `<form>` (Enter salda) y el Select de
   cuenta va FUERA de él; «Omitir» solo abre un `ConfirmDrawer` («¿Omitir
@@ -562,7 +564,9 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
 - **Detalle de movimiento**: `/movimientos/[id]` (todas las filas de
   `tx-list.tsx` enlazan ahí). `page.tsx` solo hace sesión + consulta +
   `notFound`; la vista es `movement-detail.tsx` (`MovementDetail`, testeada
-  con fixtures). El monto es el `StatCard` de arriba (no hay fila «Monto»);
+  con fixtures). Es un `Ticket` a la izquierda (5 columnas; comprobantes,
+  vínculos y borrado a su derecha): el monto va en el talón (no hay fila
+  «Monto») y el desglose de denominaciones y la nota son cuerpos del ticket;
   muestra cuentas origen/destino, monto original multi-moneda («Monto
   recibido» solo si difiere del enviado), tasa (`fmtRate`, counterCurrency
   por 1 de la moneda del movimiento), categoría, nota, fechas («Registrado
@@ -866,6 +870,19 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   cliente (nombres de panel) van en un módulo sin "use client". El
   drawer se pinta por portal: dentro NO llegan las variantes `@…/main`
   (maquetación simple, sin rejillas de contenedor).
+- **Tickets** (`src/components/ticket.tsx`, con tests; petición del usuario,
+  2026-12-29): la pieza que IDENTIFICA una operación en su detalle tiene
+  aspecto de recibo: `Ticket` > `TicketStub` (talón con la cifra; mismo
+  contrato de DOM que `StatCard`, con quien comparte `StatValue`) >
+  `TicketCut` (perforación con muescas) > `TicketBody` con `TicketRow`
+  («rótulo ····· valor»; `variant="item"` para renglones con importe) y
+  `TicketNote`. Lo llevan el movimiento, la factura (resumen con sus datos, y
+  el «Desglose»), la deuda, la «Próxima cuota» y el comprobante. Listas,
+  historiales, KPIs y acciones siguen en `Card`/`StatCard`: si todo es ticket,
+  nada destaca. Va siempre sobre el lienzo (las muescas se pintan de
+  `background`: no meterlo en una tarjeta ni en un drawer) y sin
+  `overflow-hidden` (las muescas tapan el borde lateral). El borde en zigzag es
+  `.ticket-edge` de `globals.css`: dos capas con la misma máscara CSS.
 - **Rejillas y piezas de página** (sobre los primitivos de «Tema»):
   `src/components/content-grid.tsx` — `CardGrid` (teselas 1 → 2 → 3
   columnas; `cols={2}` dentro de un detalle) y `SplitLayout` (principal 8

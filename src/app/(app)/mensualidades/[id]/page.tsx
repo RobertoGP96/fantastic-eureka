@@ -21,6 +21,12 @@ import { Section } from "@/components/section";
 import { SectionHeader } from "@/components/section-header";
 import { SettleInstallment } from "@/components/settle-installment";
 import { StatCard, StatGrid } from "@/components/stat-card";
+import {
+  Ticket,
+  TicketBody,
+  TicketCut,
+  TicketStub,
+} from "@/components/ticket";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -230,6 +236,7 @@ export default async function MensualidadDetallePage({
   });
 
   const amountParts = fmtMinorParts(plan.amountMinor, plan.currency);
+  const pendingParts = fmtMinorParts(pending?.amountMinor ?? 0, plan.currency);
   const settledParts = fmtMinorParts(settledMinor, plan.currency);
   // Semanal y quincenal: cuánto supone al mes, la misma cifra que suma la
   // cabecera de /mensualidades.
@@ -426,11 +433,13 @@ export default async function MensualidadDetallePage({
             {plan.active && (
               <div className={`flex min-w-0 flex-col gap-2.5 ${ASIDE_FIRST}`}>
                 {pending && (
-                  <Card asChild>
-                    <section>
+                  // El cupón de la cuota: arriba qué toca, abajo se despacha.
+                  <section>
+                    <Ticket>
                       <SectionHeader
                         size="sm"
                         title="Próxima cuota"
+                        className="mb-0 items-center px-4 pt-4"
                         action={
                           <DueBadge
                             dueAt={pending.dueAt}
@@ -438,31 +447,32 @@ export default async function MensualidadDetallePage({
                           />
                         }
                       />
-                      <div className="mb-3">
-                        <div className="money text-[15px] font-semibold text-heading">
-                          {fmtMinor(pending.amountMinor, plan.currency)}
-                        </div>
-                        <div className="text-xs text-muted">
-                          {fmtDate(pending.dueAt)}
-                        </div>
-                      </div>
-                      {/* key por cuota, cuenta y monto propuesto: re-inicializa
-                          el formulario al llegar la cuota siguiente, al cambiar
-                          la cuenta vinculada o si baja el pendiente de la deuda. */}
-                      <SettleInstallment
-                        key={`${pending.id}-${settleAccountId ?? "none"}-${proposedMinor}`}
-                        installmentId={pending.id}
-                        accounts={accounts}
-                        defaultAmount={minorToInput(
-                          proposedMinor,
-                          plan.currency.decimalPlaces
-                        )}
-                        currencyCode={plan.currency.code}
-                        kind={plan.kind}
-                        defaultAccountId={settleAccountId}
+                      <TicketStub
+                        className="pt-3"
+                        label={fmtDate(pending.dueAt)}
+                        value={pendingParts.amount}
+                        unit={pendingParts.code}
                       />
-                    </section>
-                  </Card>
+                      <TicketCut />
+                      <TicketBody>
+                        {/* key por cuota, cuenta y monto propuesto: re-inicializa
+                            el formulario al llegar la cuota siguiente, al cambiar
+                            la cuenta vinculada o si baja el pendiente de la deuda. */}
+                        <SettleInstallment
+                          key={`${pending.id}-${settleAccountId ?? "none"}-${proposedMinor}`}
+                          installmentId={pending.id}
+                          accounts={accounts}
+                          defaultAmount={minorToInput(
+                            proposedMinor,
+                            plan.currency.decimalPlaces
+                          )}
+                          currencyCode={plan.currency.code}
+                          kind={plan.kind}
+                          defaultAccountId={settleAccountId}
+                        />
+                      </TicketBody>
+                    </Ticket>
+                  </section>
                 )}
                 <Card padding="none" className="px-4 py-3">
                   <LinkedAccountEditor

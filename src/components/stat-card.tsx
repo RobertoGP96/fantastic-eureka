@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 //  - la etiqueta es un <div>, nunca un encabezado (los tests buscan
 //    encabezados por subcadena: «Cuentas», «Movimientos recientes»…).
 
-type StatTone = "default" | "danger" | "ok";
+export type StatTone = "default" | "danger" | "ok";
 
 const VALUE_TONE: Record<StatTone, string> = {
   default: "text-heading",
@@ -43,6 +43,42 @@ export function DeltaChip({ value, good, className }: DeltaChipProps) {
       {value > 0 ? "+" : ""}
       {value}%
     </span>
+  );
+}
+
+/** Cifra con la unidad atenuada; la comparten StatCard y el talón del ticket. */
+export function StatValue({
+  value,
+  unit,
+  tone = "default",
+  size = "md",
+  className,
+}: {
+  value: ReactNode;
+  unit?: string;
+  tone?: StatTone;
+  size?: "md" | "lg";
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "money min-w-0 font-semibold tracking-tight break-words",
+        size === "lg" ? "text-[28px] leading-9" : "text-xl md:text-[22px]",
+        VALUE_TONE[tone],
+        className
+      )}
+    >
+      {value}
+      {unit && (
+        <>
+          {" "}
+          <span className="text-sm font-medium tracking-normal text-muted">
+            {unit}
+          </span>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -107,23 +143,13 @@ export function StatCard({
           className="col-start-2 row-start-1 self-start"
         />
       )}
-      <div
-        className={cn(
-          "money col-span-2 mt-1.5 min-w-0 font-semibold tracking-tight break-words",
-          size === "lg" ? "text-[28px] leading-9" : "text-xl md:text-[22px]",
-          VALUE_TONE[tone]
-        )}
-      >
-        {value}
-        {unit && (
-          <>
-            {" "}
-            <span className="text-sm font-medium tracking-normal text-muted">
-              {unit}
-            </span>
-          </>
-        )}
-      </div>
+      <StatValue
+        value={value}
+        unit={unit}
+        tone={tone}
+        size={size}
+        className="col-span-2 mt-1.5"
+      />
       {hint && <div className="col-span-2 mt-1 text-xs text-muted">{hint}</div>}
       {sparkline && sparkline.length > 1 && (
         <div className="col-span-2 mt-2">
