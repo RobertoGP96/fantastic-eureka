@@ -396,8 +396,12 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   los resultados salen SIEMPRE en un popover bajo el campo (petición del
   usuario, 2026-12-26), no en una página ni en un modal. Desde 2 letras busca
   en cuentas, contactos (también por teléfono), deudas, mensualidades,
-  movimientos (nota, categoría, cuentas, tipo o monto exacto), categorías
-  (enlazan a sus movimientos) y monedas: 5 por grupo. Las páginas («Ir a»,
+  facturas (concepto, número, contacto o monto total exacto; NO en los gastos
+  de su desglose), movimientos (nota, categoría, cuentas, tipo o monto
+  exacto), comprobantes (referencia, nota o nombre de archivo; `fileKey` ni se
+  consulta), categorías (enlazan a sus movimientos) y monedas: 5 por grupo. El
+  número de factura y la referencia van en `code` (`Searchable`), que casa
+  también sin separadores («F-2026/14» = «f202614»). Las páginas («Ir a»,
   `SEARCH_PAGES`) se resuelven en el cliente: una página nueva se añade ahí.
   Patrón combobox: el foco no sale del campo, y cada resultado es un `<Link
   role="option">`. Lógica pura en `src/lib/search-core.ts` y consultas en

@@ -22,6 +22,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { EntityAvatar } from "@/components/entity-avatar";
+import { receiptIcon } from "@/components/receipt-row";
 import { TX_TONE_CLASS, txKindIcon, txTone } from "@/components/tx-list";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,6 +39,7 @@ import {
   planTone,
   TILE_TONE,
 } from "@/lib/commitment-tones";
+import { invoiceTone } from "@/lib/invoices-core";
 import type { ActionResult } from "@/lib/schemas";
 import {
   matchPages,
@@ -486,11 +488,25 @@ function HitVisual({
           className={TILE_TONE[planTone(visual.kind, { active: visual.active })]}
         />
       );
+    case "invoice":
+      return (
+        <Tile
+          icon={debtIcon(visual.direction)}
+          className={TILE_TONE[invoiceTone(visual.direction, visual)]}
+        />
+      );
     case "transaction":
       return (
         <Tile
           icon={txKindIcon(visual.kind)}
           className={TX_TONE_CLASS[txTone(visual.kind, visual.amountMinor)]}
+        />
+      );
+    case "receipt":
+      return (
+        <Tile
+          icon={receiptIcon(visual.fileType)}
+          className={TILE_TONE.brand}
         />
       );
     case "category":

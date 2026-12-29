@@ -1,5 +1,5 @@
-// Buscador general: cuentas, contactos, deudas, mensualidades, movimientos,
-// categorías y monedas del usuario. SOLO LECTURA.
+// Buscador general: cuentas, contactos, deudas, mensualidades, facturas,
+// movimientos, comprobantes, categorías y monedas del usuario. SOLO LECTURA.
 //
 // Lo que es corto (todo menos los movimientos) se trae entero en columnas
 // ligeras y se compara en memoria, sin acentos. Los movimientos pueden ser
@@ -7,6 +7,7 @@
 // (`accentVariants`) porque Postgres sí distingue los acentos.
 
 import type { Prisma } from "@prisma/client";
+import { daysUntil } from "@/lib/dates";
 import {
   ACCOUNT_TYPE_LABELS,
   DEBT_DIRECTION_LABELS,
@@ -23,7 +24,9 @@ import {
   type PlanKind,
 } from "@/lib/domain";
 import { fmtDate, fmtMinor, fmtSignedMinor } from "@/lib/format";
+import { invoiceStatusLabel } from "@/lib/invoices-core";
 import { planContactName } from "@/lib/plans-core";
+import { receiptTitle, toReceiptOption } from "@/lib/receipts-core";
 import type { ActionResult } from "@/lib/schemas";
 import {
   accentVariants,
@@ -45,7 +48,9 @@ const GROUP_LABELS: Record<SearchGroupKey, string> = {
   contacts: "Contactos",
   debts: "Deudas",
   plans: "Mensualidades",
+  invoices: "Facturas",
   transactions: "Movimientos",
+  receipts: "Comprobantes",
   categories: "Categorías",
   currencies: "Monedas",
 };
@@ -56,6 +61,12 @@ const line = (...parts: (string | false | null | undefined)[]) =>
 
 /** `%`, `_` y `\` son comodines de LIKE y Prisma no los escapa. */
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
+
+/** Lo abierto primero: `status` no ordena por sí solo en la consulta. */
+const openFirst = <T extends { status: string }>(rows: readonly T[]): T[] => [
+  ...rows.filter((row) => row.status === "OPEN"),
+  ...rows.filter((row) => row.status !== "OPEN"),
+];
 
 interface Named {
   id: string;
@@ -136,65 +147,101 @@ export async function searchAll(
 
   try {
     const currencySelect = { select: { code: true, decimalPlaces: true } };
-    const [accounts, contacts, debts, plans, categories, currencies] =
-      await Promise.all([
-        db.account.findMany({
-          where: { userId },
-          select: {
-            id: true,
-            name: true,
-            type: true,
-            icon: true,
-            archived: true,
-            currency: { select: { code: true } },
-            group: { select: { name: true } },
-          },
-          orderBy: [{ archived: "asc" }, { createdAt: "asc" }],
-        }),
-        db.contact.findMany({
-          where: { userId },
-          select: { id: true, name: true, phone: true, note: true },
-          orderBy: { name: "asc" },
-        }),
-        db.debt.findMany({
-          where: { userId },
-          select: {
-            id: true,
-            description: true,
-            direction: true,
-            status: true,
-            totalMinor: true,
-            currency: currencySelect,
-            contact: { select: { name: true } },
-          },
-          orderBy: { createdAt: "desc" },
-        }),
-        db.paymentPlan.findMany({
-          where: { userId },
-          select: {
-            id: true,
-            description: true,
-            kind: true,
-            active: true,
-            frequency: true,
-            amountMinor: true,
-            currency: currencySelect,
-            contact: { select: { name: true } },
-            debt: { select: { contact: { select: { name: true } } } },
-          },
-          orderBy: [{ active: "desc" }, { nextDueAt: "asc" }],
-        }),
-        db.category.findMany({
-          where: { userId },
-          select: { id: true, name: true, kind: true, active: true },
-          orderBy: [{ active: "desc" }, { name: "asc" }],
-        }),
-        db.currency.findMany({
-          where: { userId },
-          select: { id: true, code: true, name: true, decimalPlaces: true },
-          orderBy: { code: "asc" },
-        }),
-      ]);
+    const [
+      accounts,
+      contacts,
+      debts,
+      plans,
+      invoices,
+      receipts,
+      categories,
+      currencies,
+    ] = await Promise.all([
+      db.account.findMany({
+        where: { userId },
+        select: {
+          id: true,
+          name: true,
+          type: true,
+          icon: true,
+          archived: true,
+          currency: { select: { code: true } },
+          group: { select: { name: true } },
+        },
+        orderBy: [{ archived: "asc" }, { createdAt: "asc" }],
+      }),
+      db.contact.findMany({
+        where: { userId },
+        select: { id: true, name: true, phone: true, note: true },
+        orderBy: { name: "asc" },
+      }),
+      db.debt.findMany({
+        where: { userId },
+        select: {
+          id: true,
+          description: true,
+          direction: true,
+          status: true,
+          totalMinor: true,
+          currency: currencySelect,
+          contact: { select: { name: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      db.paymentPlan.findMany({
+        where: { userId },
+        select: {
+          id: true,
+          description: true,
+          kind: true,
+          active: true,
+          frequency: true,
+          amountMinor: true,
+          currency: currencySelect,
+          contact: { select: { name: true } },
+          debt: { select: { contact: { select: { name: true } } } },
+        },
+        orderBy: [{ active: "desc" }, { nextDueAt: "asc" }],
+      }),
+      db.invoice.findMany({
+        where: { userId },
+        select: {
+          id: true,
+          description: true,
+          number: true,
+          direction: true,
+          status: true,
+          totalMinor: true,
+          dueAt: true,
+          currency: currencySelect,
+          contact: { select: { name: true } },
+        },
+        orderBy: [{ issuedAt: "desc" }, { createdAt: "desc" }],
+      }),
+      // Sin `fileKey`: la clave del archivo no sale del servidor.
+      db.receipt.findMany({
+        where: { userId },
+        select: {
+          id: true,
+          reference: true,
+          note: true,
+          fileName: true,
+          fileType: true,
+          issuedAt: true,
+        },
+        orderBy: [{ issuedAt: "desc" }, { createdAt: "desc" }],
+      }),
+      db.category.findMany({
+        where: { userId },
+        select: { id: true, name: true, kind: true, active: true },
+        orderBy: [{ active: "desc" }, { name: "asc" }],
+      }),
+      db.currency.findMany({
+        where: { userId },
+        select: { id: true, code: true, name: true, decimalPlaces: true },
+        orderBy: { code: "asc" },
+      }),
+    ]);
 
     const foundAccounts = rankMatches(accounts, query, (account) => ({
       title: account.name,
@@ -210,22 +257,14 @@ export async function searchAll(
       text: [contact.name, contact.note],
       phone: contact.phone,
     }));
-    // Las abiertas primero: `status` no ordena por sí solo en la consulta.
-    const foundDebts = rankMatches(
-      [
-        ...debts.filter((debt) => debt.status === "OPEN"),
-        ...debts.filter((debt) => debt.status !== "OPEN"),
-      ],
-      query,
-      (debt) => ({
-        title: debt.contact.name,
-        text: [debt.contact.name, debt.description],
-        amount: {
-          minor: debt.totalMinor,
-          decimalPlaces: debt.currency.decimalPlaces,
-        },
-      })
-    );
+    const foundDebts = rankMatches(openFirst(debts), query, (debt) => ({
+      title: debt.contact.name,
+      text: [debt.contact.name, debt.description],
+      amount: {
+        minor: debt.totalMinor,
+        decimalPlaces: debt.currency.decimalPlaces,
+      },
+    }));
     const foundPlans = rankMatches(plans, query, (plan) => ({
       title: plan.description,
       text: [plan.description, planContactName(plan)],
@@ -233,6 +272,24 @@ export async function searchAll(
         minor: plan.amountMinor,
         decimalPlaces: plan.currency.decimalPlaces,
       },
+    }));
+    const foundInvoices = rankMatches(
+      openFirst(invoices),
+      query,
+      (invoice) => ({
+        title: invoice.description,
+        text: [invoice.description, invoice.contact?.name],
+        code: invoice.number,
+        amount: {
+          minor: invoice.totalMinor,
+          decimalPlaces: invoice.currency.decimalPlaces,
+        },
+      })
+    );
+    const foundReceipts = rankMatches(receipts, query, (receipt) => ({
+      title: receiptTitle(receipt),
+      text: [receipt.note, receipt.fileName],
+      code: receipt.reference,
     }));
     const foundCategories = rankMatches(categories, query, (category) => ({
       title: category.name,
@@ -244,7 +301,8 @@ export async function searchAll(
     }));
 
     const shownDebts = foundDebts.slice(0, SEARCH_GROUP_LIMIT);
-    const [transactions, paid] = await Promise.all([
+    const shownInvoices = foundInvoices.slice(0, SEARCH_GROUP_LIMIT);
+    const [transactions, paid, invoicePaid] = await Promise.all([
       db.transaction.findMany({
         where: transactionSearchWhere(userId, tokens, {
           accounts,
@@ -271,9 +329,22 @@ export async function searchAll(
             _sum: { amountMinor: true },
           })
         : [],
+      shownInvoices.length > 0
+        ? db.invoicePayment.groupBy({
+            by: ["invoiceId"],
+            where: {
+              invoiceId: { in: shownInvoices.map((invoice) => invoice.id) },
+              invoice: { userId },
+            },
+            _sum: { amountMinor: true },
+          })
+        : [],
     ]);
     const paidByDebt = new Map(
       paid.map((row) => [row.debtId, row._sum.amountMinor ?? 0])
+    );
+    const paidByInvoice = new Map(
+      invoicePaid.map((row) => [row.invoiceId, row._sum.amountMinor ?? 0])
     );
 
     const group = <T>(
@@ -351,6 +422,34 @@ export async function searchAll(
         amountText: fmtMinor(plan.amountMinor, plan.currency),
         visual: { type: "plan", kind: plan.kind, active: plan.active },
       })),
+      group("invoices", foundInvoices, (invoice) => {
+        const open = invoice.status === "OPEN";
+        const paidMinor = paidByInvoice.get(invoice.id) ?? 0;
+        return {
+          id: invoice.id,
+          href: `/facturas/${invoice.id}`,
+          title: invoice.description,
+          subtitle: line(
+            open
+              ? DEBT_DIRECTION_LABELS[invoice.direction as DebtDirection]
+              : invoiceStatusLabel({ ...invoice, paidMinor }),
+            invoice.number && `N.º ${invoice.number}`,
+            invoice.contact?.name
+          ),
+          // Como en las deudas: cerrada se muestra lo que fue.
+          amountText: fmtMinor(
+            open ? invoice.totalMinor - paidMinor : invoice.totalMinor,
+            invoice.currency
+          ),
+          visual: {
+            type: "invoice",
+            direction: invoice.direction,
+            status: invoice.status,
+            // «Hoy» se resuelve en el servidor.
+            overdue: invoice.dueAt !== null && daysUntil(invoice.dueAt) < 0,
+          },
+        };
+      }),
       group("transactions", transactions, (tx) => {
         const row = toTxRow(tx);
         return {
@@ -364,6 +463,16 @@ export async function searchAll(
             kind: row.kind,
             amountMinor: row.amountMinor,
           },
+        };
+      }),
+      group("receipts", foundReceipts, (receipt) => {
+        const { title, subtitle } = toReceiptOption(receipt);
+        return {
+          id: receipt.id,
+          href: `/comprobantes/${receipt.id}`,
+          title,
+          subtitle: line(subtitle, receipt.note),
+          visual: { type: "receipt", fileType: receipt.fileType },
         };
       }),
       // Una categoría no tiene detalle: lleva a todos sus movimientos.
