@@ -352,8 +352,17 @@ trata estas colecciones y las ignora.
   `tx.incomeExpense` (tasa si la cuenta usa otra moneda, desglose si es
   `CASH_BOX`). `amount` va en la moneda de la factura y no puede superar lo
   pendiente. No se comprueba el saldo de la cuenta.
+- **Desglose.** Una factura puede reunir varios gastos. Viajan DENTRO de su
+  fila del pull, `items: [{ id, position, description, amountMinor }]` (vacío
+  si es de un solo monto), sin lápidas propias: el cliente reemplaza la lista
+  entera. No son movimientos: el pago crea uno solo.
+- `invoice.create` e `invoice.update` aceptan `items: [{ description, amount }]`
+  (100 como mucho, `amount` en texto como `total`). Con gastos, `totalMinor` es
+  su suma y el `total` enviado se ignora; sin ellos, `total` es obligatorio. En
+  `invoice.update`, `items` ausente **conserva** el desglose (y se rechaza un
+  `total` distinto de su suma), y `[]` o `null` lo quita.
 - `invoice.update` **reemplaza todos los campos**: un opcional ausente queda
-  sin dato. Con pagos no cambian `direction` ni `currencyId`, y el total no
+  sin dato (salvo `items`, ver arriba). Con pagos no cambian `direction` ni `currencyId`, y el total no
   baja de lo pagado. Para un contacto nuevo, crearlo antes con
   `contact.create` y mandar `contactId`: esta operación no acepta ids.
 - `invoice.setCancelled` recibe el valor final (`cancelled: true | false`), así

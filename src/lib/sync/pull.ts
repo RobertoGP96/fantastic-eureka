@@ -7,7 +7,8 @@ import "server-only";
 //   · Nunca se envía userId (el móvil es de un solo usuario).
 //   · Fechas en ISO 8601 (UTC); montos como enteros en unidades menores.
 //   · Un movimiento viaja CON su desglose (`denominationLines`) y un arqueo
-//     CON sus líneas: el cliente reemplaza las líneas enteras de esa fila.
+//     CON sus líneas, igual que una factura con sus gastos (`items`): el
+//     cliente reemplaza las líneas enteras de esa fila.
 //     Así editar un movimiento (que borra y recrea su desglose) no necesita
 //     lápidas por línea.
 //   · Las tablas hijas sin userId se acotan por su fila dueña.
@@ -80,7 +81,15 @@ export async function pullChanges(userId: string, cursor: string | null) {
     prisma.paymentPlan.findMany({ where: { userId, ...changed } }),
     prisma.installment.findMany({ where: { plan: { userId }, ...changed } }),
     prisma.debtPayment.findMany({ where: { debt: { userId }, ...changed } }),
-    prisma.invoice.findMany({ where: { userId, ...changed } }),
+    prisma.invoice.findMany({
+      where: { userId, ...changed },
+      include: {
+        items: {
+          select: { id: true, position: true, description: true, amountMinor: true },
+          orderBy: { position: "asc" },
+        },
+      },
+    }),
     prisma.invoicePayment.findMany({ where: { invoice: { userId }, ...changed } }),
     // Sin fileKey: la clave del almacén no sale nunca del servidor.
     prisma.receipt.findMany({

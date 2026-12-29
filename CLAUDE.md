@@ -204,6 +204,16 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   `invoice-cards.ts` + `components/invoice-card.tsx`, servidor en
   `src/lib/invoices.ts`: `lockInvoice` ANTES de `invoicePaidMinor` y
   `syncInvoiceStatus` tras tocar pagos o total (nunca cambia una anulada).
+  **Desglose** (petición del usuario, 2026-12-29: para eso quiere las
+  facturas): `InvoiceItem` son los gastos que agrupa («Bebidas»,
+  «Transporte»…) y NO son movimientos: en la cuenta solo se ve el pago, UNA
+  operación enlazada a la factura, y el detalle vive en la factura (sección
+  «Desglose»). Con gastos, `totalMinor` es SIEMPRE su suma (la hace el
+  servidor); sin ellos es la de «Un solo monto». Se reemplazan enteros al
+  editar (`items` ausente = conservar, `[]` = quitar) y no llevan categoría
+  propia: clasifica la de la factura. Formulario: `invoice-items-field.tsx`
+  sobre `readItemDrafts` (`invoices-core.ts`); «Crear y pagar» navega a
+  `/facturas/<id>#panel=pago`.
   Con pagos no cambian moneda ni dirección. Editar o eliminar el movimiento
   que pagó, o eliminar su cuenta, ajusta el pago y reabre o salda la factura.
   Eliminar la factura conserva los movimientos. Si el saldo no alcanza, el
@@ -1137,7 +1147,7 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   `e2e/facturas.spec.ts` con `/facturas#panel=nueva-factura`. Diez specs:
   cuenta nueva, registrar gasto, panel de registro (`e2e/registrar-panel.spec.ts`),
   arqueo, deuda con plan, mensualidad suelta
-  que pago (`e2e/mensualidad.spec.ts`), factura por pagar, comprobantes, cuenta de control y contactos (dos
+  que pago (`e2e/mensualidad.spec.ts`), factura por pagar (de un monto y con varios gastos), comprobantes, cuenta de control y contactos (dos
   tests). La subida de archivos va a un S3 de mentira en memoria
   (`e2e/fake-storage.ts`, segundo `webServer`, puerto 3012): los E2E nunca
   tocan el bucket real. TODOS, y

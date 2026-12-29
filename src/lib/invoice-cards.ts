@@ -10,6 +10,7 @@ export const INVOICE_CARD_INCLUDE = {
   contact: { select: { id: true, name: true } },
   currency: { select: { id: true, code: true, decimalPlaces: true } },
   payments: { select: { amountMinor: true } },
+  _count: { select: { items: true } },
 } satisfies Prisma.InvoiceInclude;
 
 type InvoiceForCard = Prisma.InvoiceGetPayload<{
@@ -32,6 +33,8 @@ export interface InvoiceCardData {
   /** Porcentaje pagado, 0–100. */
   pct: number;
   dueAt: Date | null;
+  /** Gastos del desglose; 0 si es de un solo monto. */
+  itemCount: number;
 }
 
 export function toInvoiceCard(invoice: InvoiceForCard): InvoiceCardData {
@@ -48,5 +51,6 @@ export function toInvoiceCard(invoice: InvoiceForCard): InvoiceCardData {
     totalMinor: invoice.totalMinor,
     ...debtProgress(invoice.totalMinor, sumAmounts(invoice.payments)),
     dueAt: invoice.dueAt,
+    itemCount: invoice._count.items,
   };
 }

@@ -44,8 +44,12 @@ export interface RegisterCategoryOption {
   kind: string;
 }
 
-/** Formulario de factura: el de deuda más las categorías. */
+/**
+ * Formulario de factura: el de deuda más las categorías y los decimales de
+ * cada moneda (suma el desglose mientras se escribe).
+ */
 export interface InvoiceFormOptions extends DebtFormOptions {
+  currencies: RegisterCurrencyOption[];
   categories: RegisterCategoryOption[];
 }
 

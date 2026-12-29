@@ -401,6 +401,7 @@ describe("MovementDetail · desglose", () => {
             invoice: {
               id: "f1",
               description: "Factura de la luz",
+              _count: { items: 4 },
               direction: "PAYABLE",
               status: "OPEN",
               contact,
@@ -413,6 +414,8 @@ describe("MovementDetail · desglose", () => {
     expect(
       screen.getByRole("link", { name: /Factura de la luz/ })
     ).toHaveAttribute("href", "/facturas/f1");
+    // Dice que agrupa varios gastos; cuáles son se ve en la factura.
+    expect(screen.getByText("Factura · Por pagar · 4 gastos")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Ana Pérez/ })).toHaveAttribute(
       "href",
       "/contactos/c1"

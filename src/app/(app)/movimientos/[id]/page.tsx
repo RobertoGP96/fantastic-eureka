@@ -48,6 +48,7 @@ export default async function MovimientoDetallePage({
               direction: true,
               status: true,
               contact: { select: { id: true, name: true } },
+              _count: { select: { items: true } },
             },
           },
         },

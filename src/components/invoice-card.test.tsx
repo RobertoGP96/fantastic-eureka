@@ -27,6 +27,7 @@ const invoice = (over: Partial<InvoiceCardData> = {}): InvoiceCardData => ({
   remainingMinor: 600,
   pct: 40,
   dueAt: new Date(2026, 11, 16, 12),
+  itemCount: 0,
   ...over,
 });
 
@@ -45,6 +46,13 @@ describe("filas de factura", () => {
     ]) {
       expect(row).toHaveTextContent(text);
     }
+  });
+
+  it("dice cuántos gastos agrupa", () => {
+    render(<InvoiceCard invoice={invoice({ itemCount: 3 })} />);
+    expect(screen.getByRole("link")).toHaveTextContent(
+      "N.º A-1 · Empresa Eléctrica · 3 gastos"
+    );
   });
 
   it("la cerrada dice el total, la dirección y cómo acabó", () => {

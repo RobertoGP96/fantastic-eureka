@@ -19,7 +19,7 @@ import { latestPairRatesLite } from "@/lib/rates";
 /** Contactos, monedas activas y cuentas activas del usuario. */
 export async function loadDebtFormOptions(
   userId: string
-): Promise<DebtFormOptions> {
+): Promise<DebtFormOptions & Pick<InvoiceFormOptions, "currencies">> {
   const [contacts, currencies, accounts] = await Promise.all([
     prisma.contact.findMany({
       where: { userId },
@@ -29,7 +29,7 @@ export async function loadDebtFormOptions(
     prisma.currency.findMany({
       where: { userId, active: true },
       orderBy: [{ isBase: "desc" }, { code: "asc" }],
-      select: { id: true, code: true },
+      select: { id: true, code: true, decimalPlaces: true },
     }),
     prisma.account.findMany({
       where: { userId, archived: false },

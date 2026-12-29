@@ -13,6 +13,10 @@ import {
 } from "@/components/ui/select";
 import { ContactPicker } from "@/components/contact-picker";
 import {
+  InvoiceItemsField,
+  type InvoiceItemRow,
+} from "@/components/invoice-items-field";
+import {
   FORM_DRAWER_FORM,
   FormDrawerBody,
   FormDrawerFooter,
@@ -24,9 +28,15 @@ import { resolveContactInput } from "@/lib/contacts-core";
 import { dateInputToDate, toLocalDateISO } from "@/lib/dates";
 import { DEBT_DIRECTION_LABELS, type DebtDirection } from "@/lib/domain";
 import type { InvoiceFormOptions } from "@/lib/form-option-types";
-import { invoiceKind } from "@/lib/invoices-core";
+import {
+  invoiceKind,
+  readItemDrafts,
+  type InvoiceItemDraft,
+} from "@/lib/invoices-core";
+import { panelHref } from "@/lib/panel-core";
 import { runAction } from "@/lib/run-action";
 import { useUI } from "@/lib/ui-store";
+import { PAY_INVOICE_PANEL } from "@/app/(app)/facturas/panels";
 
 // Radix Select no admite value "": valor especial para «sin elegir».
 const NONE = "__none__";
@@ -44,6 +54,8 @@ export interface EditableInvoice {
   categoryId: string | null;
   currencyId: string;
   total: string;
+  /** Desglose; vacío si es de un solo monto. */
+  items: InvoiceItemDraft[];
   issuedAt: string;
   dueAt: string;
   accountId: string | null;
@@ -52,10 +64,13 @@ export interface EditableInvoice {
   hasPayments: boolean;
 }
 
+type AmountMode = "items" | "total";
 
 /**
- * Alta y edición de una factura (vive en un drawer). Guardarla no mueve
- * dinero: eso lo hace cada pago (`InvoicePaymentForm`).
+ * Alta y edición de una factura (vive en un drawer). Lo habitual es que reúna
+ * varios gastos, y por eso es el modo con que se abre; «Un solo monto» queda
+ * para la que no se desglosa. Guardarla no mueve dinero: eso lo hace cada pago
+ * (`InvoicePaymentForm`); «Crear y pagar» abre ese formulario a continuación.
  */
 export function InvoiceForm({
   contacts,
@@ -71,6 +86,13 @@ export function InvoiceForm({
   );
   const [description, setDescription] = useState(invoice?.description ?? "");
   const [total, setTotal] = useState(invoice?.total ?? "");
+  const [mode, setMode] = useState<AmountMode>(
+    invoice && invoice.items.length === 0 ? "total" : "items"
+  );
+  const [rows, setRows] = useState<InvoiceItemRow[]>(() =>
+    (invoice?.items.length ? invoice.items : [{ description: "", amount: "" }])
+      .map((item, id) => ({ ...item, id }))
+  );
   const [currencyId, setCurrencyId] = useState(
     invoice?.currencyId ?? currencies[0]?.id ?? ""
   );
@@ -87,6 +109,11 @@ export function InvoiceForm({
   const [saving, setSaving] = useState(false);
 
   const locked = invoice?.hasPayments ?? false;
+  const receivable = direction === "RECEIVABLE";
+  const currency = currencies.find((option) => option.id === currencyId);
+  const breakdown = readItemDrafts(rows, currency);
+  const amountReady =
+    mode === "items" ? breakdown.complete : total.trim() !== "";
   // La cuenta puede estar en otra moneda que la factura: se dice cuál.
   const codeById = new Map(currencies.map((c) => [c.id, c.code]));
   const kindCategories = categories.filter(
@@ -106,7 +133,7 @@ export function InvoiceForm({
       ? ({ kind: "existing", ...invoice.contact } as const)
       : resolveContactInput(contactText, contacts);
 
-  const submit = async () => {
+  const submit = async (payNext: boolean) => {
     setSaving(true);
     setBusy(true);
     setError(null);
@@ -118,7 +145,9 @@ export function InvoiceForm({
       contactName: contact.kind === "new" ? contact.name : undefined,
       categoryId: categoryId === NONE ? undefined : categoryId,
       currencyId,
-      total,
+      // Con desglose el total lo suma el servidor; sin él, [] lo quita.
+      total: mode === "total" ? total : undefined,
+      items: mode === "items" ? breakdown.items : [],
       issuedAt: dateInputToDate(issuedAt),
       dueAt: dateInputToDate(dueAt),
       accountId: accountId === NONE ? undefined : accountId,
@@ -136,7 +165,8 @@ export function InvoiceForm({
         close();
       } else {
         showToast("Factura creada");
-        closeAndGo(`/facturas/${result.data.id}`);
+        const href = `/facturas/${result.data.id}`;
+        closeAndGo(payNext ? panelHref(href, PAY_INVOICE_PANEL) : href);
       }
     } else {
       setSaving(false);
@@ -145,12 +175,15 @@ export function InvoiceForm({
     }
   };
 
+  const ready = !saving && !!description.trim() && amountReady && !!currencyId;
+
   return (
     <form
       className={FORM_DRAWER_FORM}
       onSubmit={(e) => {
         e.preventDefault();
-        void submit();
+        const { submitter } = e.nativeEvent as SubmitEvent;
+        void submit(submitter?.getAttribute("value") === "pay");
       }}
     >
       <FormDrawerBody>
@@ -170,22 +203,44 @@ export function InvoiceForm({
           <Input
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Electricidad, alquiler, un servicio…"
+            placeholder="Cumpleaños, electricidad, un servicio…"
             maxLength={120}
             required
           />
         </Field>
 
-        <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-3">
-          <Field label="Monto total">
-            <Input
-              value={total}
-              onChange={(e) => setTotal(e.target.value)}
-              inputMode="decimal"
-              placeholder="0"
-              required
-            />
-          </Field>
+        <Segmented
+          layout="fill"
+          ariaLabel="Cómo se anota el monto"
+          options={[
+            {
+              value: "items",
+              label: receivable ? "Varios conceptos" : "Varios gastos",
+            },
+            { value: "total", label: "Un solo monto" },
+          ]}
+          value={mode}
+          onValueChange={setMode}
+        />
+
+        <div
+          className={
+            mode === "total"
+              ? "grid grid-cols-[minmax(0,1fr)_7.5rem] gap-3"
+              : undefined
+          }
+        >
+          {mode === "total" && (
+            <Field label="Monto total">
+              <Input
+                value={total}
+                onChange={(e) => setTotal(e.target.value)}
+                inputMode="decimal"
+                placeholder="0"
+                required
+              />
+            </Field>
+          )}
           <Field label="Moneda">
             <Select
               value={currencyId}
@@ -209,6 +264,15 @@ export function InvoiceForm({
           <p className="-mt-2 text-xs text-muted">
             Ya tiene pagos registrados: la moneda y el tipo no se cambian.
           </p>
+        )}
+
+        {mode === "items" && (
+          <InvoiceItemsField
+            rows={rows}
+            onChange={setRows}
+            currency={currency}
+            receivable={receivable}
+          />
         )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-3">
@@ -300,13 +364,12 @@ export function InvoiceForm({
       </FormDrawerBody>
 
       <FormDrawerFooter>
+        {/* Primero el de guardar: es el que activa Enter. */}
         <Button
           type="submit"
           size="lg"
           className="flex-1"
-          disabled={
-            saving || !description.trim() || !total.trim() || !currencyId
-          }
+          disabled={!ready}
         >
           {saving
             ? "Guardando…"
@@ -314,6 +377,19 @@ export function InvoiceForm({
               ? "Guardar cambios"
               : "Crear factura"}
         </Button>
+        {!invoice && accounts.length > 0 && (
+          <Button
+            type="submit"
+            name="next"
+            value="pay"
+            variant="outline"
+            size="lg"
+            className="flex-1"
+            disabled={!ready}
+          >
+            {receivable ? "Crear y cobrar" : "Crear y pagar"}
+          </Button>
+        )}
       </FormDrawerFooter>
     </form>
   );

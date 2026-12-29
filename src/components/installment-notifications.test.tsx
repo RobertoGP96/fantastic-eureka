@@ -66,6 +66,7 @@ const INVOICE: InvoiceCardData = {
   remainingMinor: 600,
   pct: 40,
   dueAt: inDays(-1),
+  itemCount: 0,
 };
 
 describe("toInstallmentNotices", () => {
