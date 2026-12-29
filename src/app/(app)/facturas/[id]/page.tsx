@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronRight, HandCoins, Pencil, ReceiptText } from "lucide-react";
@@ -17,7 +16,14 @@ import { PanelButton } from "@/components/panel-button";
 import { ProgressBar } from "@/components/progress-bar";
 import { ScreenHeader } from "@/components/screen-header";
 import { Section } from "@/components/section";
-import { StatCard } from "@/components/stat-card";
+import {
+  Ticket,
+  TicketBody,
+  TicketCut,
+  TicketNote,
+  TicketRow,
+  TicketStub,
+} from "@/components/ticket";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -69,21 +75,9 @@ const MOBILE_ORDER = {
   items: "order-3 @4xl/main:order-none",
   history: "order-4 @4xl/main:order-none",
   receipts: "order-5 @4xl/main:order-none",
-  details: "order-6 @4xl/main:order-none",
-  contact: "order-7 @4xl/main:order-none",
-  manage: "order-8 @4xl/main:order-none",
+  contact: "order-6 @4xl/main:order-none",
+  manage: "order-7 @4xl/main:order-none",
 } as const;
-
-function DetailRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-4 px-4 py-3">
-      <span className="flex-none text-sm text-muted">{label}</span>
-      <span className="min-w-0 text-right text-sm font-medium break-words text-heading">
-        {children}
-      </span>
-    </div>
-  );
-}
 
 /** Añade la opción que la factura ya usa si dejó de ofrecerse (oculta…). */
 function withCurrent<T extends { id: string }>(
@@ -242,32 +236,37 @@ export default async function FacturaDetallePage({
                   )
                 }
               >
-                <Card padding="none" className="overflow-hidden">
-                  <ul className="divide-y divide-line-2">
-                    {invoice.items.map((item) => (
-                      <li
-                        key={item.id}
-                        className="flex items-baseline justify-between gap-4 px-4 py-3"
-                      >
-                        <span className="min-w-0 text-sm font-medium break-words text-heading">
-                          {item.description}
-                        </span>
-                        <span className="money flex-none text-sm font-semibold whitespace-nowrap text-heading">
+                <Ticket>
+                  <TicketBody>
+                    <ul className="flex flex-col gap-2.5">
+                      {invoice.items.map((item) => (
+                        <TicketRow
+                          key={item.id}
+                          as="li"
+                          variant="item"
+                          label={item.description}
+                        >
                           {fmtMinor(item.amountMinor, invoice.currency)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="flex items-baseline justify-between gap-4 border-t border-line bg-subtle px-4 py-3">
-                    <span className="text-sm text-muted">
-                      Total ·{" "}
-                      {invoiceItemsLabel(invoice.direction, invoice.items.length)}
-                    </span>
-                    <span className="money flex-none text-[15px] font-semibold whitespace-nowrap text-heading">
-                      {fmtMinor(invoice.totalMinor, invoice.currency)}
-                    </span>
-                  </div>
-                </Card>
+                        </TicketRow>
+                      ))}
+                    </ul>
+                  </TicketBody>
+                  <TicketCut />
+                  <TicketBody>
+                    <div className="flex items-baseline justify-between gap-4">
+                      <span className="text-sm text-muted">
+                        Total ·{" "}
+                        {invoiceItemsLabel(
+                          invoice.direction,
+                          invoice.items.length
+                        )}
+                      </span>
+                      <span className="money flex-none text-base font-semibold whitespace-nowrap text-heading">
+                        {fmtMinor(invoice.totalMinor, invoice.currency)}
+                      </span>
+                    </div>
+                  </TicketBody>
+                </Ticket>
               </Section>
             )}
 
@@ -384,62 +383,55 @@ export default async function FacturaDetallePage({
               options={receiptOptions}
               className={MOBILE_ORDER.receipts}
             />
+          </div>
 
-            <Section title="Datos" className={MOBILE_ORDER.details}>
-              <Card
-                padding="none"
-                className="divide-y divide-line-2 overflow-hidden"
+          <div className={`${COLUMN} @4xl/main:col-span-4`}>
+            {/* La factura en papel: cómo va en el talón y sus datos debajo. */}
+            <Ticket className={MOBILE_ORDER.summary}>
+              <TicketStub
+                label={summary.label}
+                value={summary.parts.amount}
+                unit={summary.parts.code}
+                tone={summary.tone}
+                hint={invoicePaidLabel(
+                  invoice.direction,
+                  fmtMinor(paid, invoice.currency),
+                  fmtMinor(invoice.totalMinor, invoice.currency),
+                  pct
+                )}
               >
-                <DetailRow label="Fecha">{fmtDate(invoice.issuedAt)}</DetailRow>
+                <ProgressBar percent={pct} tone={summary.bar} />
+              </TicketStub>
+              <TicketCut />
+              <TicketBody>
+                <TicketRow label="Fecha">{fmtDate(invoice.issuedAt)}</TicketRow>
                 {invoice.dueAt && (
-                  <DetailRow label="Vence el">
+                  <TicketRow label="Vence el">
                     {fmtDate(invoice.dueAt)}
-                  </DetailRow>
+                  </TicketRow>
                 )}
                 {invoice.category && (
-                  <DetailRow label="Categoría">
+                  <TicketRow label="Categoría">
                     {invoice.category.name}
-                  </DetailRow>
+                  </TicketRow>
                 )}
                 {invoice.account && (
-                  <DetailRow label="Cuenta habitual">
+                  <TicketRow label="Cuenta habitual">
                     <Link
                       href={`/cuentas/${invoice.account.id}`}
                       className="text-brand-ink hover:text-brand-mid"
                     >
                       {invoice.account.name}
                     </Link>
-                  </DetailRow>
+                  </TicketRow>
                 )}
-                {invoice.note && (
-                  <div className="flex flex-col gap-1 px-4 py-3">
-                    <span className="text-sm text-muted">Nota</span>
-                    <p className="text-sm font-medium break-words whitespace-pre-line text-heading">
-                      {invoice.note}
-                    </p>
-                  </div>
-                )}
-              </Card>
-            </Section>
-          </div>
-
-          <div className={`${COLUMN} @4xl/main:col-span-4`}>
-            <StatCard
-              label={summary.label}
-              size="lg"
-              value={summary.parts.amount}
-              unit={summary.parts.code}
-              tone={summary.tone}
-              hint={invoicePaidLabel(
-                invoice.direction,
-                fmtMinor(paid, invoice.currency),
-                fmtMinor(invoice.totalMinor, invoice.currency),
-                pct
+              </TicketBody>
+              {invoice.note && (
+                <TicketBody>
+                  <TicketNote>{invoice.note}</TicketNote>
+                </TicketBody>
               )}
-              className={MOBILE_ORDER.summary}
-            >
-              <ProgressBar percent={pct} tone={summary.bar} />
-            </StatCard>
+            </Ticket>
 
             {isOpen && (
               <PanelButton

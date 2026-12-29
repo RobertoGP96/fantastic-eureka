@@ -15,7 +15,13 @@ import { ProgressBar } from "@/components/progress-bar";
 import { ScreenHeader } from "@/components/screen-header";
 import { Section } from "@/components/section";
 import { SettleInstallment } from "@/components/settle-installment";
-import { StatCard } from "@/components/stat-card";
+import {
+  Ticket,
+  TicketBody,
+  TicketCut,
+  TicketRow,
+  TicketStub,
+} from "@/components/ticket";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -342,23 +348,29 @@ export default async function DeudaDetallePage({
 
           <div className={`${COLUMN} @4xl/main:col-span-4`}>
             {/* La frase «Abonado X de Y (N%)» aparece UNA sola vez en la
-                página y en un único elemento (la pista de la tarjeta): los
+                página y en un único elemento (la pista del talón): los
                 tests la buscan con getByText. */}
-            <StatCard
-              label={summary.label}
-              size="lg"
-              value={summary.parts.amount}
-              unit={summary.parts.code}
-              tone={summary.tone}
-              hint={abonadoLabel(
-                fmtMinor(paid, debt.currency),
-                fmtMinor(debt.totalMinor, debt.currency),
-                pct
-              )}
-              className={MOBILE_ORDER.summary}
-            >
-              <ProgressBar percent={pct} tone={summary.bar} />
-            </StatCard>
+            <Ticket className={MOBILE_ORDER.summary}>
+              <TicketStub
+                label={summary.label}
+                value={summary.parts.amount}
+                unit={summary.parts.code}
+                tone={summary.tone}
+                hint={abonadoLabel(
+                  fmtMinor(paid, debt.currency),
+                  fmtMinor(debt.totalMinor, debt.currency),
+                  pct
+                )}
+              >
+                <ProgressBar percent={pct} tone={summary.bar} />
+              </TicketStub>
+              <TicketCut />
+              <TicketBody>
+                <TicketRow label="Registrada el">
+                  {fmtDate(debt.createdAt)}
+                </TicketRow>
+              </TicketBody>
+            </Ticket>
 
             {isOpen && (
               <Card className={MOBILE_ORDER.payment}>

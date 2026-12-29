@@ -9,6 +9,13 @@ import { ReceiptForm } from "@/components/receipt-form";
 import { ReceiptRemoveButton } from "@/components/receipt-remove-button";
 import { ScreenHeader } from "@/components/screen-header";
 import { Section } from "@/components/section";
+import {
+  Ticket,
+  TicketBody,
+  TicketCut,
+  TicketNote,
+  TicketRow,
+} from "@/components/ticket";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { requireSessionUser } from "@/lib/auth";
@@ -113,11 +120,11 @@ export default async function ComprobantePage({
       />
       <PageBody>
         <div className="grid grid-cols-1 gap-5 @4xl/main:grid-cols-12 @4xl/main:items-start">
-          <div className="flex min-w-0 flex-col gap-5 @4xl/main:col-span-8">
+          <Ticket className="mx-auto w-full max-w-lg @4xl/main:col-span-5 @4xl/main:max-w-none">
             {fileUrl && (
-              <Card padding="none" className="overflow-hidden">
+              <>
                 {isPdf ? (
-                  <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+                  <div className="flex flex-col items-center gap-2 px-4 pt-8 pb-4 text-center">
                     <FileText className="size-8 text-brand-ink" />
                     <span className="max-w-full truncate text-sm font-medium text-heading">
                       {receipt.fileName}
@@ -126,47 +133,56 @@ export default async function ComprobantePage({
                 ) : (
                   // Sin next/image: el archivo es privado y va con la sesión;
                   // el optimizador lo pediría sin ella.
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={fileUrl}
-                    alt={`Foto del comprobante ${title}`}
-                    className="max-h-[70vh] w-full bg-subtle object-contain"
-                  />
+                  <div className="px-4 pt-4 pb-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={fileUrl}
+                      alt={`Foto del comprobante ${title}`}
+                      className="max-h-[70vh] min-h-48 w-full rounded-lg bg-subtle object-contain"
+                    />
+                  </div>
                 )}
-                <div className="flex items-center justify-between gap-3 border-t border-line-2 px-4 py-3">
-                  <span className="text-xs text-muted">
-                    {receiptFileLabel(receipt.fileType)}
-                    {receipt.fileSize
-                      ? ` · ${fmtFileSize(receipt.fileSize)}`
-                      : ""}
-                  </span>
-                  <a
-                    href={fileUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={buttonVariants({ variant: "outline", size: "sm" })}
-                  >
-                    <ExternalLink className="size-3.5" />
-                    {isPdf ? "Abrir PDF" : "Ver a tamaño completo"}
-                  </a>
-                </div>
-              </Card>
+                <TicketCut />
+              </>
             )}
-            {(!fileUrl || receipt.note) && (
-              <Card className="flex flex-col gap-1">
-                <span className="text-sm text-muted">
-                  {receipt.note ? "Nota" : "Solo guarda la referencia, sin archivo."}
-                </span>
-                {receipt.note && (
-                  <p className="text-sm font-medium break-words whitespace-pre-line text-heading">
-                    {receipt.note}
-                  </p>
-                )}
-              </Card>
+            <TicketBody>
+              <TicketRow label="Fecha">{fmtDate(receipt.issuedAt)}</TicketRow>
+              {receipt.reference && (
+                <TicketRow label="Referencia">{receipt.reference}</TicketRow>
+              )}
+              <TicketRow label="Archivo">
+                {fileUrl
+                  ? `${receiptFileLabel(receipt.fileType)}${
+                      receipt.fileSize
+                        ? ` · ${fmtFileSize(receipt.fileSize)}`
+                        : ""
+                    }`
+                  : "Sin archivo"}
+              </TicketRow>
+              {fileUrl && (
+                <a
+                  href={fileUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={buttonVariants({
+                    variant: "outline",
+                    size: "sm",
+                    className: "mt-1 w-full",
+                  })}
+                >
+                  <ExternalLink className="size-3.5" />
+                  {isPdf ? "Abrir PDF" : "Ver a tamaño completo"}
+                </a>
+              )}
+            </TicketBody>
+            {receipt.note && (
+              <TicketBody>
+                <TicketNote>{receipt.note}</TicketNote>
+              </TicketBody>
             )}
-          </div>
+          </Ticket>
 
-          <div className="flex min-w-0 flex-col gap-5 @4xl/main:col-span-4">
+          <div className="flex min-w-0 flex-col gap-5 @4xl/main:col-span-7">
             <Section title="Vinculado a">
               {links.length === 0 ? (
                 <Card className="py-4 text-center text-sm text-muted">
