@@ -20,7 +20,9 @@ export type SearchVisual =
   | { type: "contact" }
   | { type: "debt"; direction: string; status: string }
   | { type: "plan"; kind: string; active: boolean }
+  | { type: "invoice"; direction: string; status: string; overdue: boolean }
   | { type: "transaction"; kind: string; amountMinor: number }
+  | { type: "receipt"; fileType: string | null }
   | { type: "category" }
   | { type: "currency" };
 
@@ -29,7 +31,7 @@ export interface SearchHit {
   href: string;
   title: string;
   subtitle: string;
-  /** Monto ya formateado (pendiente de la deuda, cuota, movimiento). */
+  /** Monto ya formateado (pendiente de la deuda o factura, cuota…). */
   amountText?: string;
   visual: SearchVisual;
 }
@@ -39,7 +41,9 @@ export type SearchGroupKey =
   | "contacts"
   | "debts"
   | "plans"
+  | "invoices"
   | "transactions"
+  | "receipts"
   | "categories"
   | "currencies";
 
@@ -88,6 +92,8 @@ export function tokenAmountMinor(
 
 export interface Searchable {
   text: readonly (string | null | undefined)[];
+  /** Número de factura o referencia de pago: también casa sin separadores. */
+  code?: string | null;
   phone?: string | null;
   amount?: { minor: number; decimalPlaces: number };
 }
@@ -95,9 +101,16 @@ export interface Searchable {
 /** ¿Están TODAS las palabras, cada una en cualquiera de los campos? */
 export function matchesTokens(
   tokens: readonly string[],
-  { text, phone, amount }: Searchable
+  { text, code, phone, amount }: Searchable
 ): boolean {
-  const haystack = text.map((part) => searchKey(part ?? "")).join("\n");
+  const codeKey = searchKey(code ?? "");
+  const haystack = [
+    ...text.map((part) => searchKey(part ?? "")),
+    codeKey,
+    // «123 456» llega junto (`searchTokens`) y «F-2026/14» se teclea de
+    // cualquier forma.
+    codeKey.replace(/[^a-z0-9]/g, ""),
+  ].join("\n");
   const digits = (phone ?? "").replace(/[^\d+]/g, "");
   return tokens.every(
     (token) =>

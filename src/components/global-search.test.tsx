@@ -101,6 +101,56 @@ describe("GlobalSearch", () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ q: "juan" });
   });
 
+  it("pinta facturas y comprobantes con el tono y el icono de sus listas", async () => {
+    respond({
+      success: true,
+      data: [
+        {
+          key: "invoices",
+          label: "Facturas",
+          hasMore: false,
+          hits: [
+            {
+              id: "f1",
+              href: "/facturas/f1",
+              title: "Techo",
+              subtitle: "Por pagar",
+              amountText: "4 000 CUP",
+              visual: {
+                type: "invoice",
+                direction: "PAYABLE",
+                status: "OPEN",
+                overdue: true,
+              },
+            },
+          ],
+        },
+        {
+          key: "receipts",
+          label: "Comprobantes",
+          hasMore: false,
+          hits: [
+            {
+              id: "r1",
+              href: "/comprobantes/r1",
+              title: "TR 123",
+              subtitle: "16 dic 2026 · PDF",
+              visual: { type: "receipt", fileType: "application/pdf" },
+            },
+          ],
+        },
+      ] satisfies SearchGroup[],
+    });
+    render(<GlobalSearch />);
+    type("techo");
+    const invoice = await screen.findByRole("option", { name: /Techo/ });
+    expect(invoice).toHaveAttribute("href", "/facturas/f1");
+    expect(invoice.querySelector(".text-danger")).not.toBeNull();
+    const receipt = screen.getByRole("option", { name: /TR 123/ });
+    expect(receipt).toHaveAttribute("href", "/comprobantes/r1");
+    expect(receipt.querySelector(".lucide-file-text")).not.toBeNull();
+  });
+
   it("teclear seguido hace UNA consulta, con el último texto", async () => {
     render(<GlobalSearch />);
     type("ju");

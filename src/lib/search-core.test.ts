@@ -57,6 +57,27 @@ describe("matchesTokens", () => {
   });
 });
 
+describe("matchesTokens: números y referencias (`code`)", () => {
+  const matches = (query: string, code: string | null) =>
+    matchesTokens(searchTokens(query), { text: [], code });
+
+  it("casan con sus separadores, sin ellos o con otros", () => {
+    for (const query of ["F-2026/14", "f202614", "f 2026 14", "2026"]) {
+      expect(matches(query, "F-2026/14")).toBe(true);
+    }
+    expect(matches("f-2027", "F-2026/14")).toBe(false);
+  });
+
+  it("casa una referencia escrita en grupos de tres cifras", () => {
+    expect(matches("123 456 789", "TR 123 456 789")).toBe(true);
+    expect(matches("123456789", "TR 123 456 789")).toBe(true);
+  });
+
+  it("sin código no casa con nada", () => {
+    expect(matches("14", null)).toBe(false);
+  });
+});
+
 describe("rankMatches", () => {
   const names = (query: string, items: string[]) =>
     rankMatches(items, query, (title) => ({ title, text: [title] }));

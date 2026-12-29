@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, FileText, Hash, ImageIcon } from "lucide-react";
+import {
+  ChevronRight,
+  FileText,
+  Hash,
+  ImageIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { ROW_LINK } from "@/components/debt-card";
 import {
   toReceiptOption,
@@ -11,12 +17,13 @@ import { cn } from "@/lib/utils";
 export type ReceiptRowData = Parameters<typeof toReceiptOption>[0];
 
 /** Icono según lo que guarda: foto, PDF o solo la referencia. */
+export function receiptIcon(fileType: string | null): LucideIcon {
+  if (!fileType) return Hash;
+  return fileType === "application/pdf" ? FileText : ImageIcon;
+}
+
 export function ReceiptTile({ fileType }: { fileType: string | null }) {
-  const Icon = !fileType
-    ? Hash
-    : fileType === "application/pdf"
-      ? FileText
-      : ImageIcon;
+  const Icon = receiptIcon(fileType);
   return (
     <span
       aria-hidden="true"
