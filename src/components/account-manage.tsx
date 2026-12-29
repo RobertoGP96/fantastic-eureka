@@ -123,7 +123,7 @@ export function AccountManage({
       </div>
       <p className="text-xs text-muted">
         Eliminar una cuenta borra también todo su historial (movimientos,
-        arqueos y abonos vinculados). Si prefieres conservarlo, archívala y
+        arqueos, abonos y pagos de facturas). Si prefieres conservarlo, archívala y
         dejará de aparecer al registrar.
       </p>
 
@@ -133,7 +133,7 @@ export function AccountManage({
         title={`¿Eliminar «${name}»?`}
         description={
           hasUsage
-            ? "Se borrarán también TODOS sus movimientos y arqueos (incluidas transferencias con otras cuentas y abonos vinculados). No se puede deshacer."
+            ? "Se borrarán también TODOS sus movimientos y arqueos (incluidas transferencias con otras cuentas, abonos y pagos de facturas). No se puede deshacer."
             : "No se puede deshacer."
         }
         onConfirm={remove}

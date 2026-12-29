@@ -25,6 +25,7 @@ import {
   type CommitmentTone,
 } from "@/lib/commitment-tones";
 import { toLocalDateISO } from "@/lib/dates";
+import { invoiceTone } from "@/lib/invoices-core";
 import {
   fmtDate,
   fmtDateTime,
@@ -73,6 +74,14 @@ interface LinkedPlan {
   debt: LinkedDebt | null;
 }
 
+interface LinkedInvoice {
+  id: string;
+  description: string;
+  direction: string;
+  status: string;
+  contact: LinkedContact | null;
+}
+
 /** Lo que la vista necesita de un movimiento (lo cumple la consulta Prisma). */
 export interface MovementDetailData {
   id: string;
@@ -96,6 +105,7 @@ export interface MovementDetailData {
   /** Arqueo que generó este ajuste (solo en ADJUSTMENT de un conteo). */
   cashCount: { id: string } | null;
   debtPayment: { debt: LinkedDebt } | null;
+  invoicePayment: { invoice: LinkedInvoice } | null;
   installment: { plan: LinkedPlan } | null;
   denominationLines: {
     id: string;
@@ -177,7 +187,14 @@ function LinkedRow({
   );
 }
 
-export function MovementDetail({ tx }: { tx: MovementDetailData }) {
+export function MovementDetail({
+  tx,
+  receipts,
+}: {
+  tx: MovementDetailData;
+  /** Sección «Comprobantes», que arma la página. */
+  receipts?: ReactNode;
+}) {
   // Desglose por lado (en TRANSFER puede haber salida y entrada); dentro de
   // cada lado, mayor valor primero.
   const breakdownSides = [
@@ -231,8 +248,14 @@ export function MovementDetail({ tx }: { tx: MovementDetailData }) {
   // mensualidad (que a su vez puede colgar de una deuda): se enlazan las dos.
   const linkedPlan = tx.installment?.plan ?? null;
   const linkedDebt = tx.debtPayment?.debt ?? linkedPlan?.debt ?? null;
-  // El contacto es el de la deuda o, en una mensualidad suelta, el suyo.
-  const linkedContact = linkedDebt?.contact ?? linkedPlan?.contact ?? null;
+  const linkedInvoice = tx.invoicePayment?.invoice ?? null;
+  // El contacto es el de la deuda o, si no hay, el de la mensualidad suelta o
+  // el de la factura.
+  const linkedContact =
+    linkedDebt?.contact ??
+    linkedPlan?.contact ??
+    linkedInvoice?.contact ??
+    null;
 
   // Corrección de equivocaciones: editar (salvo ajustes) y eliminar (salvo el
   // ajuste de un arqueo, que vive ligado a su conteo).
@@ -406,10 +429,12 @@ export function MovementDetail({ tx }: { tx: MovementDetailData }) {
                 </div>
               </section>
             )}
+
+            {receipts}
           </div>
 
           <div className="flex min-w-0 flex-col gap-5 @4xl/main:col-span-4">
-            {(linkedDebt || linkedPlan) && (
+            {(linkedDebt || linkedPlan || linkedInvoice) && (
               <Card padding="none" className="min-w-0 overflow-hidden">
                 <CardTitle className="px-4 pt-4 pb-3">Vinculado a</CardTitle>
                 <div className="divide-y divide-line-2 border-t border-line-2">
@@ -449,6 +474,25 @@ export function MovementDetail({ tx }: { tx: MovementDetailData }) {
                         FREQUENCY_LABELS[linkedPlan.frequency as Frequency] ??
                           linkedPlan.frequency,
                       ].join(" · ")}
+                    />
+                  )}
+                  {linkedInvoice && (
+                    <LinkedRow
+                      href={`/facturas/${linkedInvoice.id}`}
+                      leading={
+                        <Tile
+                          icon={debtIcon(linkedInvoice.direction)}
+                          tone={invoiceTone(linkedInvoice.direction, {
+                            status: linkedInvoice.status,
+                          })}
+                        />
+                      }
+                      title={linkedInvoice.description}
+                      subtitle={`Factura · ${
+                        DEBT_DIRECTION_LABELS[
+                          linkedInvoice.direction as DebtDirection
+                        ] ?? linkedInvoice.direction
+                      }`}
                     />
                   )}
                   {linkedContact && (

@@ -21,9 +21,11 @@ import * as currency from "@/lib/services/currency-service";
 import * as dashboard from "@/lib/services/dashboard-service";
 import * as debt from "@/lib/services/debt-service";
 import * as group from "@/lib/services/group-service";
+import * as invoice from "@/lib/services/invoice-service";
 import * as plan from "@/lib/services/plan-service";
 import * as profile from "@/lib/services/profile-service";
 import * as rate from "@/lib/services/rate-service";
+import * as receipt from "@/lib/services/receipt-service";
 import * as tx from "@/lib/services/transaction-service";
 
 export type OpIds = Record<string, string>;
@@ -118,6 +120,32 @@ export const OP_HANDLERS: Record<string, OpHandler> = {
     plan.skipInstallment(c, p, { nextInstallmentId: ids.nextInstallmentId }),
   "plan.deactivate": (c, p) => plan.deactivatePlan(c, p),
   "plan.delete": (c, p) => plan.deletePlan(c, p),
+
+  // ── Facturas ──────────────────────────────────────────────────────────────
+  "invoice.create": (c, p, ids) =>
+    invoice.createInvoice(c, p, { id: ids.id, contactId: ids.contactId }),
+  "invoice.update": (c, p) => invoice.updateInvoice(c, p),
+  "invoice.pay": (c, p, ids) =>
+    invoice.payInvoice(c, p, { id: ids.id, transactionId: ids.transactionId }),
+  "invoice.setCancelled": (c, p) => invoice.setInvoiceCancelled(c, p),
+  "invoice.delete": (c, p) => invoice.deleteInvoice(c, p),
+  "invoice.payWithReceipt": (c, p, ids) =>
+    receipt.payInvoiceWithReceipt(c, p, {
+      id: ids.id,
+      receiptId: ids.receiptId,
+      linkId: ids.linkId,
+    }),
+  "invoice.removePayment": (c, p) => receipt.removeReceiptPayment(c, p),
+
+  // ── Comprobantes ──────────────────────────────────────────────────────────
+  // Solo con referencia: el push no transporta archivos, y sin el almacén el
+  // servicio tampoco deja borrar uno que tenga archivo.
+  "receipt.create": (c, p, ids) =>
+    receipt.createReceipt(c, p, { id: ids.id, linkId: ids.linkId }),
+  "receipt.update": (c, p) => receipt.updateReceipt(c, p),
+  "receipt.link": (c, p, ids) => receipt.linkReceipt(c, p, { id: ids.id }),
+  "receipt.unlink": (c, p) => receipt.unlinkReceipt(c, p),
+  "receipt.delete": (c, p) => receipt.deleteReceipt(c, p),
 
   // ── Usuario ───────────────────────────────────────────────────────────────
   "dashboard.savePrefs": (c, p) => dashboard.saveDashboardPrefs(c, p),

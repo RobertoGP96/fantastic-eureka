@@ -16,6 +16,12 @@ import {
 import { fmtMinor } from "@/lib/format";
 import { closeDebtPlans, debtRemainingMinor, lockDebt } from "@/lib/debts";
 import {
+  invoicePaidMinor,
+  lockInvoice,
+  syncInvoiceStatus,
+} from "@/lib/invoices";
+import { invoiceAmountOfMovement } from "@/lib/invoices-core";
+import {
   ActionError,
   idSchema,
   incomeExpenseSchema,
@@ -41,6 +47,8 @@ export interface MovementTouched {
   debtIds: string[];
   /** Planes de cuotas con una cuota vinculada al movimiento. */
   planIds: string[];
+  /** Factura que pagaba o cobraba el movimiento. */
+  invoiceIds: string[];
 }
 
 export interface MovementResult {
@@ -281,7 +289,12 @@ export async function registerIncomeExpense(
       success: true,
       data: {
         id: transaction.id,
-        touched: { accountIds: [account.id], debtIds: [], planIds: [] },
+        touched: {
+          accountIds: [account.id],
+          debtIds: [],
+          planIds: [],
+          invoiceIds: [],
+        },
       },
     };
   } catch (error) {
@@ -415,7 +428,12 @@ export async function registerTransfer(
       success: true,
       data: {
         id: transaction.id,
-        touched: { accountIds: [from.id, to.id], debtIds: [], planIds: [] },
+        touched: {
+          accountIds: [from.id, to.id],
+          debtIds: [],
+          planIds: [],
+          invoiceIds: [],
+        },
       },
     };
   } catch (error) {
@@ -430,7 +448,8 @@ export async function registerTransfer(
  * se puede cambiar el tipo ni las cuentas (para eso, eliminar y volver a
  * registrar). Los ADJUSTMENT (saldo inicial/arqueos) no se editan. Si el
  * movimiento nació de un abono o cuota, el abono (DebtPayment) se mantiene
- * en sincronía con el pendiente de la deuda.
+ * en sincronía con el pendiente de la deuda; igual si pagaba una factura
+ * (InvoicePayment, en la moneda de la factura).
  *
  * `touched.debtIds` = deuda del abono y deuda del plan de la cuota (si hay);
  * `touched.planIds` = plan de la cuota vinculada (si hay).
@@ -456,6 +475,7 @@ export async function updateTransaction(
         currency: true,
         counterCurrency: true,
         debtPayment: true,
+        invoicePayment: { include: { invoice: { include: { currency: true } } } },
         installment: { include: { plan: true } },
       },
     });
@@ -601,6 +621,32 @@ export async function updateTransaction(
         });
       }
 
+      // Pago de una factura: mismas reglas, en la moneda de la factura.
+      const invoicePayment = existing.invoicePayment;
+      if (invoicePayment) {
+        const { invoiceId, invoice } = invoicePayment;
+        const paysMinor = invoiceAmountOfMovement({
+          amountMinor,
+          counterAmountMinor,
+        });
+        const locked = await lockInvoice(tx, invoiceId);
+        const available =
+          locked.totalMinor -
+          (await invoicePaidMinor(invoiceId, tx)) +
+          invoicePayment.amountMinor;
+        // Solo si cambió: corregir la nota no debe tropezar con el tope.
+        if (paysMinor !== invoicePayment.amountMinor && paysMinor > available) {
+          throw new ActionError(
+            `El monto supera lo pendiente de la factura (${fmtMinor(available, invoice.currency)})`
+          );
+        }
+        await tx.invoicePayment.update({
+          where: { id: invoicePayment.id },
+          data: { amountMinor: paysMinor, paidAt: parsed.data.occurredAt },
+        });
+        await syncInvoiceStatus(tx, invoiceId, locked);
+      }
+
       await tx.transactionDenomination.deleteMany({
         where: { transactionId: existing.id },
       });
@@ -644,6 +690,9 @@ export async function updateTransaction(
           accountIds: accountIdsOf(existing),
           debtIds,
           planIds: existing.installment ? [existing.installment.planId] : [],
+          invoiceIds: existing.invoicePayment
+            ? [existing.invoicePayment.invoiceId]
+            : [],
         },
       },
     };
@@ -661,6 +710,7 @@ export async function updateTransaction(
  * Si el movimiento era un abono, el DebtPayment se borra antes (FK Restrict)
  * y el pendiente de la deuda reaparece; una cuota vinculada conserva su
  * estado y solo pierde el vínculo (SetNull), igual que al eliminar cuentas.
+ * Si pagaba una factura, ese pago también se borra y la factura se reabre.
  * Deja lápida "transaction" para el pull móvil (sus hijos caen en cascada).
  *
  * `touched.debtIds` = deuda del abono (si hay); `touched.planIds` = plan de
@@ -681,6 +731,7 @@ export async function deleteTransaction(
       include: {
         cashCount: { select: { id: true } },
         debtPayment: true,
+        invoicePayment: true,
         installment: { select: { id: true, planId: true } },
       },
     });
@@ -703,6 +754,12 @@ export async function deleteTransaction(
           data: { status: "OPEN" },
         });
       }
+      if (existing.invoicePayment) {
+        const { id, invoiceId } = existing.invoicePayment;
+        const locked = await lockInvoice(tx, invoiceId);
+        await tx.invoicePayment.delete({ where: { id } });
+        await syncInvoiceStatus(tx, invoiceId, locked);
+      }
       // Desgloses por Cascade; Installment.transactionId queda en null.
       await tx.transaction.delete({ where: { id: existing.id } });
       await recordTombstone(tx, userId, "transaction", existing.id);
@@ -715,6 +772,9 @@ export async function deleteTransaction(
           accountIds: accountIdsOf(existing),
           debtIds: existing.debtPayment ? [existing.debtPayment.debtId] : [],
           planIds: existing.installment ? [existing.installment.planId] : [],
+          invoiceIds: existing.invoicePayment
+            ? [existing.invoicePayment.invoiceId]
+            : [],
         },
       },
     };

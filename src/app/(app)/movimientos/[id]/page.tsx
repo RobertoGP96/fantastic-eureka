@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
+import { ReceiptsSection } from "@/components/receipts-section";
+import { loadReceiptFormOptions, RECEIPT_OPTION_SELECT } from "@/lib/receipts";
 import { MovementDetail } from "./movement-detail";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +16,7 @@ export default async function MovimientoDetallePage({
   const user = await requireSessionUser();
   const { id } = await params;
 
-  const tx = await prisma.transaction.findFirst({
+  const transaction = prisma.transaction.findFirst({
     where: { id, userId: user.id },
     include: {
       account: {
@@ -34,6 +36,20 @@ export default async function MovimientoDetallePage({
       debtPayment: {
         include: {
           debt: { include: { contact: { select: { id: true, name: true } } } },
+        },
+      },
+      receiptLinks: { select: { receipt: { select: RECEIPT_OPTION_SELECT } } },
+      invoicePayment: {
+        select: {
+          invoice: {
+            select: {
+              id: true,
+              description: true,
+              direction: true,
+              status: true,
+              contact: { select: { id: true, name: true } },
+            },
+          },
         },
       },
       installment: {
@@ -56,7 +72,22 @@ export default async function MovimientoDetallePage({
       },
     },
   });
+  const [tx, options] = await Promise.all([
+    transaction,
+    loadReceiptFormOptions(user.id),
+  ]);
   if (!tx) notFound();
 
-  return <MovementDetail tx={tx} />;
+  return (
+    <MovementDetail
+      tx={tx}
+      receipts={
+        <ReceiptsSection
+          target={{ kind: "transaction", id: tx.id }}
+          receipts={tx.receiptLinks.map((link) => link.receipt)}
+          options={options}
+        />
+      }
+    />
+  );
 }

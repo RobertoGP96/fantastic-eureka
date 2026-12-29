@@ -96,3 +96,8 @@ export const FREQUENCY_LABELS: Record<Frequency, string> = {
 
 export const INSTALLMENT_STATUSES = ["PENDING", "PAID", "SKIPPED"] as const;
 export type InstallmentStatus = (typeof INSTALLMENT_STATUSES)[number];
+
+// Facturas: misma dirección que las deudas (DEBT_DIRECTIONS). «Vencida» y
+// «pagada en parte» son derivados: ver src/lib/invoices-core.ts.
+export const INVOICE_STATUSES = ["OPEN", "PAID", "CANCELLED"] as const;
+export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];

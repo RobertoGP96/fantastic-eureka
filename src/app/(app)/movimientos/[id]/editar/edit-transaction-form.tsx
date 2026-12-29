@@ -43,6 +43,8 @@ export interface EditableTx {
   occurredAtISO: string;
   /** Nació de un abono o cuota: el pendiente de la deuda acompaña al monto. */
   isLinked: boolean;
+  /** Pagó o cobró una factura: su pendiente también acompaña al monto. */
+  paysInvoice: boolean;
 }
 
 export function EditTransactionForm({
@@ -207,6 +209,12 @@ export function EditTransactionForm({
           <p>
             Este movimiento nació de un abono o cuota: al cambiar el monto se
             actualiza también el pendiente de la deuda.
+          </p>
+        )}
+        {tx.paysInvoice && (
+          <p>
+            Este movimiento pagó o cobró una factura: al cambiar el monto se
+            actualiza también lo que queda pendiente en ella.
           </p>
         )}
       </div>

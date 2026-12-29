@@ -28,5 +28,7 @@ export async function createCashCount(
   revalidatePath("/conteo");
   revalidatePath(`/conteo/${accountId}`);
   revalidatePath("/movimientos");
+  // El pago de una factura muestra el saldo y el stock de la caja.
+  revalidatePath("/(app)/facturas/[id]", "page");
   return { success: true, data: { id, differenceMinor } };
 }

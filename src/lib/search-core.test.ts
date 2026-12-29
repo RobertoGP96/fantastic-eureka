@@ -96,6 +96,8 @@ describe("matchPages", () => {
     expect(hrefs("categorias")).toEqual(["/categorias"]);
     expect(hrefs("arqueo")).toEqual(["/conteo"]);
     expect(hrefs("cuentas")).toEqual(["/cuentas", "/cuentas/archivadas"]);
+    expect(hrefs("por pagar")).toEqual(["/deudas", "/facturas"]);
+    expect(hrefs("recibo")).toEqual(["/facturas", "/comprobantes"]);
   });
 
   it("una palabra suelta del nombre o una sola letra no bastan", () => {

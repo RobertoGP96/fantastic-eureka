@@ -201,6 +201,16 @@ export const SEARCH_PAGES: readonly SearchPage[] = [
     label: "Mensualidades",
     keywords: ["cuotas", "suscripciones"],
   },
+  {
+    href: "/facturas",
+    label: "Facturas",
+    keywords: ["recibos", "por cobrar", "por pagar"],
+  },
+  {
+    href: "/comprobantes",
+    label: "Comprobantes",
+    keywords: ["recibos", "fotos de pago"],
+  },
   { href: "/contactos", label: "Contactos", keywords: ["personas"] },
   {
     href: "/conteo",

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { revalidateDebtFormHosts } from "@/lib/revalidate-paths";
+import { revalidateDebtFormHosts, revalidateReceiptHosts } from "@/lib/revalidate-paths";
 import type { ActionResult } from "@/lib/schemas";
 import { SESSION_EXPIRED } from "@/lib/services/context";
 import * as accountService from "@/lib/services/account-service";
@@ -89,6 +89,7 @@ export async function deleteAccount(
     revalidateDebtFormHosts();
     // Borrar la cuenta borra sus abonos: el pendiente por contacto reaparece.
     revalidatePath("/contactos");
+    revalidateReceiptHosts(); // sus movimientos se van con sus vínculos
   }
   return result;
 }

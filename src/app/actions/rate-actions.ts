@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { revalidateInvoiceFormHosts } from "@/lib/revalidate-paths";
 import type { ActionResult } from "@/lib/schemas";
 import { SESSION_EXPIRED } from "@/lib/services/context";
 import * as rateService from "@/lib/services/rate-service";
@@ -27,6 +28,7 @@ export async function createExchangeRate(
     revalidatePath("/(app)/tasas/[from]/[to]", "page");
     revalidatePath("/cuentas");
     revalidatePath("/movimientos");
+    revalidateInvoiceFormHosts();
   }
   return result;
 }

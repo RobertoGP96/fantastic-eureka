@@ -6,7 +6,9 @@ import {
   CalendarClock,
   ChevronRight,
   Coins,
+  FileCheck,
   History,
+  ReceiptText,
   Tags,
   UsersRound,
   type LucideIcon,
@@ -43,6 +45,18 @@ export const MENU_SECTIONS: MenuSection[] = [
         icon: CalendarClock,
         title: "Mensualidades",
         description: "Renta, suscripciones y cuotas fijas",
+      },
+      {
+        href: "/facturas",
+        icon: ReceiptText,
+        title: "Facturas",
+        description: "Lo que tienes por pagar y por cobrar",
+      },
+      {
+        href: "/comprobantes",
+        icon: FileCheck,
+        title: "Comprobantes",
+        description: "Fotos, PDF y referencias de pagos",
       },
       {
         href: "/contactos",

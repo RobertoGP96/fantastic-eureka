@@ -59,6 +59,7 @@ export default async function EditarMovimientoPage({
       currency: true,
       counterCurrency: true,
       debtPayment: { select: { id: true } },
+      invoicePayment: { select: { id: true } },
       installment: { select: { id: true } },
       denominationLines: {
         select: { accountId: true, denominationId: true, quantity: true },
@@ -163,6 +164,7 @@ export default async function EditarMovimientoPage({
               note: tx.note ?? "",
               occurredAtISO: tx.occurredAt.toISOString(),
               isLinked: !!tx.debtPayment || !!tx.installment,
+              paysInvoice: !!tx.invoicePayment,
             }}
             categories={categories}
             originDenoms={originDenoms}

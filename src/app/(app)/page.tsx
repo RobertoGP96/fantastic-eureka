@@ -71,6 +71,7 @@ import {
 import { BentoPanel } from "@/components/bento-panel";
 import { EltoqueRatesCell } from "@/components/eltoque-widget";
 import { openDebtsOverview, upcomingInstallments } from "@/lib/debts";
+import { upcomingInvoices } from "@/lib/invoices";
 import { ACCOUNT_TYPE_LABELS, type AccountType } from "@/lib/domain";
 import { dashboardMetrics } from "@/lib/metrics";
 import { isEltoqueConfigured } from "@/lib/eltoque";
@@ -160,6 +161,7 @@ export default async function HomePage() {
     currencies,
     rates,
     upcoming,
+    upcomingInvoiceCards,
     openDebts,
     activePlans,
     rateSeries,
@@ -179,6 +181,7 @@ export default async function HomePage() {
     // repartir columnas si «Próximos vencimientos» existe. cache(): la
     // campana del layout comparte esta misma consulta.
     upcomingInstallments(user.id, 7),
+    settle("facturas por vencer", upcomingInvoices(user.id, 7)),
     // Deudas abiertas y mensualidades activas: el personalizador las necesita
     // siempre (para ofrecer sus tarjetas). cache(): los gadgets de resumen
     // piden lo mismo al pintarse y reciben esta misma promesa; las deudas,
@@ -453,9 +456,15 @@ export default async function HomePage() {
     );
   }
 
-  if (upcoming.length > 0) {
+  // null si su consulta falló: Inicio sigue sin ellas.
+  const dueInvoices = upcomingInvoiceCards ?? [];
+  if (upcoming.length + dueInvoices.length > 0) {
     sections.upcomingInstallments = (className) => (
-      <UpcomingInstallments rows={upcoming} className={className} />
+      <UpcomingInstallments
+        rows={upcoming}
+        invoices={dueInvoices}
+        className={className}
+      />
     );
   }
 
@@ -613,7 +622,9 @@ export default async function HomePage() {
             {/* En escritorio la campana y el usuario viven en la barra
                 superior y la barra lateral. */}
             <div className="flex items-center gap-1 md:hidden">
-              <NotificationsBell items={toInstallmentNotices(upcoming)} />
+              <NotificationsBell
+                items={toInstallmentNotices(upcoming, dueInvoices)}
+              />
               <UserMenu userName={user.name} userEmail={user.email} />
             </div>
           </>

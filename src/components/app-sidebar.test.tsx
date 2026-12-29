@@ -53,7 +53,7 @@ describe("AppSidebar", () => {
     expect(container.querySelector('a[href^="/registrar"]')).toBeNull();
   });
 
-  it("«Compromisos» lista Deudas, Mensualidades y Contactos, en ese orden", () => {
+  it("«Compromisos» lista Deudas, Mensualidades, Facturas, Comprobantes y Contactos, en ese orden", () => {
     const { container } = renderSidebar();
 
     expect(screen.getByRole("link", { name: "Contactos" })).toHaveAttribute(
@@ -61,15 +61,17 @@ describe("AppSidebar", () => {
       "/contactos"
     );
 
-    // Las tres vistas del módulo van seguidas: es el orden del grupo
+    // Las cinco vistas del módulo van seguidas: es el orden del grupo
     // «Compromisos» de /mas.
     const hrefs = [...container.querySelectorAll("a")].map((link) =>
       link.getAttribute("href")
     );
     const first = hrefs.indexOf("/deudas");
-    expect(hrefs.slice(first, first + 3)).toEqual([
+    expect(hrefs.slice(first, first + 5)).toEqual([
       "/deudas",
       "/mensualidades",
+      "/facturas",
+      "/comprobantes",
       "/contactos",
     ]);
   });

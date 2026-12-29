@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { revalidateInvoiceFormHosts } from "@/lib/revalidate-paths";
 import type { ActionResult } from "@/lib/schemas";
 import { SESSION_EXPIRED } from "@/lib/services/context";
 import * as contactService from "@/lib/services/contact-service";
@@ -26,6 +27,7 @@ function revalidateContactPaths(contactId?: string) {
   revalidatePath("/(app)/deudas/[id]", "page");
   revalidatePath("/(app)/mensualidades/[id]", "page");
   revalidatePath("/(app)/movimientos/[id]", "page");
+  revalidateInvoiceFormHosts();
 }
 
 export async function createContact(

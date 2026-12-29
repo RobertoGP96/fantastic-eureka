@@ -304,6 +304,104 @@ export const debtPaymentSchema = z.object({
   note: z.string().trim().max(200).optional(),
 });
 
+// Campos de una factura, iguales al crear y al editar (la edición manda el
+// formulario entero: un opcional ausente se guarda como «sin dato»).
+const invoiceFields = {
+  direction: z.enum(DEBT_DIRECTIONS),
+  description: z
+    .string()
+    .trim()
+    .min(1, "Indica el concepto")
+    .max(120, "El concepto admite hasta 120 caracteres"),
+  number: z
+    .string()
+    .trim()
+    .max(40, "El número admite hasta 40 caracteres")
+    .nullish(),
+  // Contacto por id o por NOMBRE (nuevo), como en createDebtSchema.
+  contactId: idSchema.nullish(),
+  contactName: z.string().trim().min(1).max(60).optional(),
+  categoryId: idSchema.nullish(),
+  currencyId: idSchema,
+  total: amountText,
+  issuedAt: optionalDate,
+  dueAt: optionalDate,
+  // Cuenta habitual; puede estar en otra moneda que la factura.
+  accountId: idSchema.nullish(),
+  note: z
+    .string()
+    .trim()
+    .max(200, "La nota admite hasta 200 caracteres")
+    .nullish(),
+};
+
+export const createInvoiceSchema = z.object(invoiceFields);
+
+export const updateInvoiceSchema = z.object({ id: idSchema, ...invoiceFields });
+
+// Anular (cancelled: true) o reactivar una factura. Valor explícito y no un
+// interruptor: repetir la operación (push móvil) no la deshace.
+export const setInvoiceCancelledSchema = z.object({
+  invoiceId: idSchema,
+  cancelled: z.boolean(),
+});
+
+export const payInvoiceSchema = z.object({
+  invoiceId: idSchema,
+  accountId: idSchema,
+  // En la moneda de la FACTURA; si la cuenta usa otra, se convierte con `rate`.
+  amount: amountText,
+  rate: amountText.optional(),
+  rateDirection: z.enum(["AMOUNT_TO_ACCOUNT", "ACCOUNT_TO_AMOUNT"]).optional(),
+  note: z.string().trim().max(200).optional(),
+  occurredAt: optionalDate,
+  // Desglose en la moneda de la cuenta (cuentas CASH_BOX).
+  denominationLines: txDenominationLines.optional(),
+});
+
+const receiptFields = {
+  reference: z
+    .string()
+    .trim()
+    .max(80, "La referencia admite hasta 80 caracteres")
+    .nullish(),
+  note: z
+    .string()
+    .trim()
+    .max(200, "La nota admite hasta 200 caracteres")
+    .nullish(),
+  issuedAt: optionalDate,
+};
+
+// A qué se vincula un comprobante desde fuera. El vínculo con un pago sin
+// movimiento solo lo crea payInvoiceWithReceipt.
+const receiptTarget = z.object({
+  kind: z.enum(["invoice", "transaction"]),
+  id: idSchema,
+});
+
+export const createReceiptSchema = z.object({
+  ...receiptFields,
+  target: receiptTarget.nullish(),
+});
+
+export const updateReceiptSchema = z.object({ id: idSchema, ...receiptFields });
+
+export const linkReceiptSchema = z.object({
+  receiptId: idSchema,
+  target: receiptTarget,
+});
+
+// Pago sin movimiento: con un comprobante guardado (`receiptId`) o uno nuevo.
+export const payInvoiceWithReceiptSchema = z.object({
+  invoiceId: idSchema,
+  // En la moneda de la factura.
+  amount: amountText,
+  paidAt: optionalDate,
+  receiptId: idSchema.nullish(),
+  receipt: z.object(receiptFields).nullish(),
+});
+
 export const currencySchema = z.object({
   code: z
     .string()

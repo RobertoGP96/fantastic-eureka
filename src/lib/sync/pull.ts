@@ -45,6 +45,10 @@ export async function pullChanges(userId: string, cursor: string | null) {
     paymentPlans,
     installments,
     debtPayments,
+    invoices,
+    invoicePayments,
+    receipts,
+    receiptLinks,
     tombstones,
   ] = await Promise.all([
     prisma.user.findFirst({
@@ -76,6 +80,14 @@ export async function pullChanges(userId: string, cursor: string | null) {
     prisma.paymentPlan.findMany({ where: { userId, ...changed } }),
     prisma.installment.findMany({ where: { plan: { userId }, ...changed } }),
     prisma.debtPayment.findMany({ where: { debt: { userId }, ...changed } }),
+    prisma.invoice.findMany({ where: { userId, ...changed } }),
+    prisma.invoicePayment.findMany({ where: { invoice: { userId }, ...changed } }),
+    // Sin fileKey: la clave del almacén no sale nunca del servidor.
+    prisma.receipt.findMany({
+      where: { userId, ...changed },
+      omit: { fileKey: true },
+    }),
+    prisma.receiptLink.findMany({ where: { receipt: { userId }, ...changed } }),
     // En un pull completo no hacen falta lápidas: el cliente parte de cero.
     since
       ? prisma.syncTombstone.findMany({
@@ -105,6 +117,10 @@ export async function pullChanges(userId: string, cursor: string | null) {
       paymentPlans: strip(paymentPlans),
       installments,
       debtPayments,
+      invoices: strip(invoices),
+      invoicePayments,
+      receipts: strip(receipts),
+      receiptLinks,
     },
     tombstones,
   };

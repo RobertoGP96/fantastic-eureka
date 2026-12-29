@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
     // Seguro aquí: TODAS las server actions llaman revalidatePath, así que
     // cualquier mutación invalida este cache al instante.
     staleTimes: { dynamic: 30 },
+    // Los comprobantes suben su archivo por una server action (1 MB por
+    // defecto). 4,5 MB es el máximo que Vercel admite por petición; el archivo
+    // se limita a 4 MB en src/lib/receipt-file.ts.
+    serverActions: { bodySizeLimit: "4.5mb" },
   },
   // Enlaces viejos (marcadores, PWA) que siguen funcionando:
   //  · los planes de cuotas dejaron de colgar de /deudas y viven en

@@ -1,11 +1,13 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpcomingInstallment } from "@/lib/debts";
+import type { InvoiceCardData } from "@/lib/invoice-cards";
 import { toInstallmentNotices } from "./installment-notifications";
 import { NotificationsBell } from "./notifications-bell";
 
 // El módulo real es server-only (Prisma): aquí solo interesa el mapeo.
 vi.mock("@/lib/debts", () => ({ upcomingInstallments: vi.fn() }));
+vi.mock("@/lib/invoices", () => ({ upcomingInvoices: vi.fn() }));
 
 // «Hoy» fijo: los textos de vencimiento se resuelven contra el reloj.
 beforeEach(() => {
@@ -49,9 +51,38 @@ const LOOSE_PLAN = installment("i2", -2, {
   description: "Renta",
 });
 
+const INVOICE: InvoiceCardData = {
+  id: "f1",
+  direction: "PAYABLE",
+  status: "OPEN",
+  number: null,
+  description: "Electricidad",
+  contactId: "c1",
+  contactName: "Empresa Eléctrica",
+  currencyId: "cup",
+  currency: CUP,
+  totalMinor: 1000,
+  paidMinor: 400,
+  remainingMinor: 600,
+  pct: 40,
+  dueAt: inDays(-1),
+};
+
 describe("toInstallmentNotices", () => {
-  it("resuelve en el servidor todo lo que la campana pinta", () => {
+  it("resuelve en el servidor todo lo que la campana pinta, por fecha", () => {
     expect(toInstallmentNotices([DEBT_PLAN, LOOSE_PLAN])).toEqual([
+      {
+        id: "i2",
+        href: "/mensualidades/p2",
+        title: "Renta",
+        subtitle: "Pago",
+        amountText: "1 000 CUP",
+        dueText: "Vencida hace 2 días",
+        source: "installment",
+        kind: "PAY",
+        dueTone: "danger",
+        overdue: true,
+      },
       {
         id: "i1",
         // La cuota de un plan de deuda abre la deuda.
@@ -60,22 +91,29 @@ describe("toInstallmentNotices", () => {
         subtitle: "Cobro · Cliente Prueba",
         amountText: "1 000 CUP",
         dueText: "Vence hoy",
+        source: "installment",
         kind: "COLLECT",
         dueTone: "warn",
         overdue: false,
       },
-      {
-        id: "i2",
-        href: "/mensualidades/p2",
-        title: "Renta",
-        subtitle: "Pago",
-        amountText: "1 000 CUP",
-        dueText: "Vencida hace 2 días",
-        kind: "PAY",
-        dueTone: "danger",
-        overdue: true,
-      },
     ]);
+  });
+
+  it("intercala las facturas con lo que falta por pagar", () => {
+    const notices = toInstallmentNotices([LOOSE_PLAN, DEBT_PLAN], [INVOICE]);
+    expect(notices.map((notice) => notice.title)).toEqual([
+      "Renta",
+      "Electricidad",
+      "Préstamo moto",
+    ]);
+    expect(notices[1]).toMatchObject({
+      href: "/facturas/f1",
+      subtitle: "Factura por pagar · Empresa Eléctrica",
+      amountText: "600 CUP",
+      kind: "PAY",
+      source: "invoice",
+      overdue: true,
+    });
   });
 
   it("recorta a 8 avisos", () => {
@@ -102,7 +140,7 @@ describe("NotificationsBell", () => {
     );
     expect(
       screen.getByRole("button", {
-        name: "Notificaciones: 2 mensualidades por vencer",
+        name: "Notificaciones: 2 vencimientos",
       })
     ).toHaveTextContent("2");
   });
@@ -111,7 +149,7 @@ describe("NotificationsBell", () => {
     render(<NotificationsBell items={toInstallmentNotices([DEBT_PLAN])} />);
     expect(
       screen.getByRole("button", {
-        name: "Notificaciones: 1 mensualidad por vencer",
+        name: "Notificaciones: 1 vencimiento",
       })
     ).toHaveTextContent("1");
   });
@@ -139,5 +177,18 @@ describe("NotificationsBell", () => {
       screen.getByRole("menuitem", { name: "Ver mensualidades" })
     ).toHaveAttribute("href", "/mensualidades");
     expect(screen.queryByText(/Ver todas las deudas/)).toBeNull();
+  });
+
+  it("con facturas añade su enlace; sin ellas, no", () => {
+    render(<NotificationsBell items={toInstallmentNotices([], [INVOICE])} />);
+    fireEvent.keyDown(screen.getByRole("button"), { key: "Enter" });
+    expect(
+      screen.getByRole("menuitem", { name: "Ver facturas" })
+    ).toHaveAttribute("href", "/facturas");
+    cleanup();
+
+    render(<NotificationsBell items={toInstallmentNotices([DEBT_PLAN])} />);
+    fireEvent.keyDown(screen.getByRole("button"), { key: "Enter" });
+    expect(screen.queryByRole("menuitem", { name: "Ver facturas" })).toBeNull();
   });
 });

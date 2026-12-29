@@ -141,10 +141,11 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   testean SIN base de datos sobre `src/test/fake-db.ts` (`createFakeDb(seed)`
   → `db` con `$transaction` que deshace filas y el registro `writes` si la
   operación se rechaza, como las actions web; `tx` = transacción ya abierta,
-  sin rollback, como el push móvil; modelos contact, debt, paymentPlan,
-  syncTombstone, currency y account; un filtro `where` que no conoce NO casa
+  sin rollback, como el push móvil; modelos en `MODELS`, relaciones que
+  resuelve un `include` en `PARENTS` y `BACK_REFERENCES`; un filtro `where` que no conoce NO casa
   con nada, a propósito): `contact-service`, `debt-service`, `plan-service`,
-  `dashboard-service` y `sync/op-registry` tienen su test.
+  `dashboard-service`, `invoice-service`,
+  `receipt-service` y `sync/op-registry` tienen su test.
 - **API móvil** (`/api/mobile/v1`, app Android `D:\Projects\changebox`):
   token Bearer sobre la tabla `Session`, pull incremental por `updatedAt` +
   lápidas y push idempotente por `opId` que llama a los MISMOS servicios.
@@ -189,6 +190,58 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   vinculados y cuotas — DebtPayment es Restrict y se borra antes; las
   cuotas caen por Cascade) pero los movimientos de las cuentas se
   CONSERVAN (los saldos no cambian; el movimiento solo pierde el vínculo).
+- **Facturas** (`/facturas`): algo por pagar o por cobrar, con las MISMAS
+  direcciones que las deudas (`DEBT_DIRECTIONS`). Una factura no es dinero
+  movido: no toca saldos ni gastos; solo lo hacen sus pagos
+  (`InvoicePayment`), que crean un movimiento con `registerIncomeExpense`
+  DENTRO de la transacción de `payInvoice` (hereda conversión y desglose). El
+  pago se apunta en la moneda de la FACTURA; si la cuenta usa otra, ese monto
+  es el `counterAmountMinor` del movimiento (`invoiceAmountOfMovement`), así
+  que `Invoice.accountId` (cuenta habitual) admite CUALQUIER moneda, al
+  contrario que deudas y planes. Estados OPEN/PAID/CANCELLED; vencida y
+  «pagada en parte» son derivados. Lógica pura en `src/lib/invoices-core.ts`
+  (con tests: rótulos, `invoiceTone`, `compareInvoicesByUrgency`), filas en
+  `invoice-cards.ts` + `components/invoice-card.tsx`, servidor en
+  `src/lib/invoices.ts`: `lockInvoice` ANTES de `invoicePaidMinor` y
+  `syncInvoiceStatus` tras tocar pagos o total (nunca cambia una anulada).
+  Con pagos no cambian moneda ni dirección. Editar o eliminar el movimiento
+  que pagó, o eliminar su cuenta, ajusta el pago y reabre o salda la factura.
+  Eliminar la factura conserva los movimientos. Si el saldo no alcanza, el
+  formulario AVISA pero deja pagar (la app tampoco bloquea un gasto).
+  `InvoicePayment.transactionId` es null en un pago hecho solo con comprobante
+  (ver «Comprobantes»). Los totales de facturas NO se
+  suman a los de deudas (KPIs de `/deudas`, `/contactos` y gadgets).
+  Revalidación: `revalidateInvoicePaths` / `revalidateInvoiceFormHosts`. La
+  conversión con tasa de `RegisterForm` e `InvoicePaymentForm` es la misma,
+  `src/lib/op-rate.ts` (con tests).
+- **Comprobantes** (`/comprobantes`): foto, PDF o referencia de un pago (al
+  menos una de las dos cosas). `Receipt` + `ReceiptLink`, que rellena UNA de
+  tres claves: `invoiceId`, `transactionId` (cualquier movimiento, también
+  abonos, cuotas y transferencias) o `invoicePaymentId`. Uno mismo respalda
+  varias cosas y puede quedarse sin vincular. Servicio
+  `receipt-service.ts` (con tests). `payInvoiceWithReceipt` paga una factura
+  SIN movimiento ni cambio de saldos: el comprobante es la única prueba de ese
+  pago, así que no se puede eliminar ni desvincular hasta quitar el pago
+  (`removeReceiptPayment`, que reabre la factura). El archivo no se sustituye:
+  editar cambia referencia, fecha y nota.
+  Archivos: `src/lib/storage.ts` (S3 con `aws4fetch`, bucket PRIVADO de Neon
+  Object Storage; variables `STORAGE_*` de `.env.example`, porque Vercel
+  reserva varias `AWS_*`). Sin configurar, `fileStorage()` es null y solo se
+  admite la referencia. Se suben por la server action en un FormData (`data`
+  en JSON + `file`; `serverActions.bodySizeLimit` en `next.config.ts`) y se
+  leen SOLO por `GET /api/comprobantes/[id]`, que exige sesión y propiedad:
+  nunca enlaces directos al bucket, y `fileKey` no sale del servidor (el pull
+  móvil la omite). Reglas en `src/lib/receipt-file.ts` (con tests): 4 MB por
+  archivo, 300 MB por usuario y tipo decidido por los primeros BYTES
+  (`sniffFileType`), nunca por el nombre. El navegador reduce la foto antes
+  (`compress-image.ts`). Ojo al tráfico: el plan gratuito de Neon suspende la
+  BD al agotarlo, así que las listas NO cargan miniaturas. El archivo se sube
+  antes de la transacción y se retira si falla; al eliminar se borra después.
+  Piezas: `ReceiptsSection` (factura y movimiento, drawer «Adjuntar»),
+  `ReceiptFields` + `useReceiptDraft`, `InvoicePaymentOptions` (drawer de pago:
+  «Con una cuenta | Solo comprobante») y `ReceiptRemoveButton`. Revalidación:
+  `revalidateReceiptPaths` (cambia un comprobante) y `revalidateReceiptHosts`
+  (cambia algo que un comprobante nombra).
 - **Mensualidades** (`/mensualidades`): los planes de cuotas tienen vista
   propia, separada de `/deudas` (antes vivían en `/deudas/plan/*`; los
   enlaces viejos siguen vivos por `redirects()` en `next.config.ts`). La
@@ -345,8 +398,10 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   a petición del usuario (2026-12-28): relleno `subtle` sin borde, 32 px y
   `max-w-56` con ratón (40 px y texto de 16 px en táctil), teselas de 28 px
   y popover de 22rem; no volver al `Input` con borde de los formularios.
-- **Notificaciones de cuotas**: campana con las cuotas PENDING vencidas o
-  que vencen en ≤7 días (`upcomingInstallments`, máx 8; contador ámbar, rojo
+- **Notificaciones de vencimientos**: campana con las cuotas PENDING y las
+  facturas pendientes vencidas o que vencen en ≤7 días
+  (`upcomingInstallments` + `upcomingInvoices`, mezcladas por fecha en
+  `mergeUpcoming` de `src/lib/upcoming.ts`, igual que en Inicio; máx 8; contador ámbar, rojo
   si hay vencidas). `src/components/installment-notifications.tsx` (server) →
   `notifications-bell.tsx` (client, dropdown shadcn). En escritorio vive en la
   barra superior del layout de `(app)`, dentro de `<Suspense>` y con
@@ -360,8 +415,9 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   `dueTone` además del texto, resueltos en el servidor por
   `toInstallmentNotices` (la campana es cliente); la tesela usa el mapa de
   tonos de los compromisos y el subtítulo dice «Pago · contacto» / «Cobro ·
-  contacto». El `aria-label` va en singular con un solo aviso y el pie es
-  «Ver mensualidades» → `/mensualidades`. Las líneas secundarias de cada
+  contacto» / «Factura por pagar · contacto». El `aria-label` es
+  «Notificaciones: N vencimientos» (en singular con uno) y el pie, «Ver
+  mensualidades» más «Ver facturas» si hay alguna. Las líneas secundarias de cada
   fila llevan `font-normal` (el ítem de menú viene en `font-medium`).
 - **Editar/eliminar cuentas**: en el detalle,
   `src/components/account-manage.tsx` (archivar/activar y eliminar con
@@ -500,10 +556,10 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   muestra cuentas origen/destino, monto original multi-moneda («Monto
   recibido» solo si difiere del enviado), tasa (`fmtRate`, counterCurrency
   por 1 de la moneda del movimiento), categoría, nota, fechas («Registrado
-  el» solo si se anotó otro día) y «Vinculado a»: hasta tres filas-enlace —
-  deuda, mensualidad y contacto — si nació de un abono o cuota (la consulta
-  selecciona el contacto en `debtPayment.debt`, `installment.plan` e
-  `installment.plan.debt`). Un ajuste de arqueo muestra la tarjeta «Ajuste
+  el» solo si se anotó otro día) y «Vinculado a»: filas-enlace a su
+  deuda, mensualidad, factura y contacto si nació de un abono, cuota o pago
+  de factura (la consulta selecciona el contacto en `debtPayment.debt`,
+  `installment.plan`, `installment.plan.debt` e `invoicePayment.invoice`). Un ajuste de arqueo muestra la tarjeta «Ajuste
   de un arqueo» sin Editar/Eliminar («Hacer arqueo» solo si
   `isCashLikeType` y la cuenta no está archivada).
 - **Editar/eliminar movimientos**: desde el detalle. Editar
@@ -721,7 +777,7 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   español (nombre 60, teléfono 30, nota 200). Un contacto CON DEUDAS no se
   elimina (FK Restrict: se eliminan antes o se FUSIONA con otro —
   `mergeContacts` mueve deudas y planes al destino y borra el origen); sus
-  mensualidades sueltas quedan «Sin contacto». Toda fila que cambia de
+  mensualidades sueltas y facturas quedan sin contacto. Toda fila que cambia de
   contacto se actualiza con `updatedAt` EXPLÍCITO (el SET NULL de Postgres
   no lo toca y el pull móvil depende de él) y el borrado anota la lápida
   `contact`. Lista con buscador (`contacts-browser.tsx`, filtra en cliente)
@@ -949,8 +1005,8 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   `bottom-nav.tsx` (plana, «+» al centro). El layout de `(app)` monta
   SidebarProvider + SidebarInset (que es
   un `<div>`: el `<main>` lo pone cada página con `<Page>`) y la columna de
-  contenido `@container/main` (`max-w-6xl`). `/mensualidades` y
-  `/contactos` tienen entrada propia en el sidebar (grupo Compromisos) y en
+  contenido `@container/main` (`max-w-6xl`). `/mensualidades`, `/facturas`,
+  `/comprobantes` y `/contactos` tienen entrada propia en el sidebar (grupo Compromisos) y en
   `/mas`; en la barra inferior cuelgan de la pestaña Deudas. Las tres
   vistas NO llevan pestañas de sección Deudas | Mensualidades | Contactos
   (`DebtsTabs`): se quitaron a petición del usuario (2026-12-16); en móvil
@@ -964,7 +1020,8 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   hermanas (el botón recibe de la página su clase de fila). Breadcrumb
   (`src/components/app-breadcrumb.tsx`, `buildCrumbs` exportada y
   testeada): el `[id]` de cada sección se nombra con `DETAIL_LABELS`
-  (Cuenta, Movimiento, Deuda, Mensualidad, Contacto, Arqueo, Moneda) — dice
+  (Cuenta, Movimiento, Deuda, Mensualidad, Factura, Comprobante, Contacto, Arqueo,
+  Moneda) — dice
   QUÉ es; el `<h1>` dice cuál —, y una etiqueta estática (p. ej.
   `/cuentas/archivadas`) gana. `/calculadora` vuelve a `/mas`.
 
@@ -1076,10 +1133,14 @@ diseño propio (v3, ver «Tema»). Español para UI/comentarios.
   conservan labels, placeholders y nombres de botón. Contactos no tiene
   ruta `/nuevo`: `e2e/contactos.spec.ts` entra por
   `/contactos#panel=nuevo-contacto` (con la lista vacía «Nuevo contacto»
-  existe dos veces) y acota a `getByRole("dialog", { name })`. Siete specs:
+  existe dos veces) y acota a `getByRole("dialog", { name })`; igual
+  `e2e/facturas.spec.ts` con `/facturas#panel=nueva-factura`. Diez specs:
   cuenta nueva, registrar gasto, panel de registro (`e2e/registrar-panel.spec.ts`),
   arqueo, deuda con plan, mensualidad suelta
-  que pago (`e2e/mensualidad.spec.ts`) y contactos (dos tests). TODOS, y
+  que pago (`e2e/mensualidad.spec.ts`), factura por pagar, comprobantes, cuenta de control y contactos (dos
+  tests). La subida de archivos va a un S3 de mentira en memoria
+  (`e2e/fake-storage.ts`, segundo `webServer`, puerto 3012): los E2E nunca
+  tocan el bucket real. TODOS, y
   `auth.setup.ts`, importan `test`/`expect` de `e2e/fixtures.ts` (un spec
   nuevo también; `helpers.ts` conserva su import solo de tipos de
   `@playwright/test`): su `page.goto` espera además a que no quede ningún

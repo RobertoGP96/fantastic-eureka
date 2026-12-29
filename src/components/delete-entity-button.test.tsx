@@ -1,5 +1,6 @@
-// Botón de eliminar (deuda, mensualidad, movimiento) con su confirmación en
-// drawer. El ConfirmDrawer es el real; solo se dobla el drawer que lo aloja.
+// Botón de eliminar (deuda, mensualidad, factura, comprobante, movimiento) con
+// su confirmación en drawer. El ConfirmDrawer es el real; solo se dobla el
+// drawer que lo aloja.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -16,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   deleteDebt: vi.fn(),
   deletePlan: vi.fn(),
   deleteTransaction: vi.fn(),
+  deleteInvoice: vi.fn(),
+  deleteReceipt: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -30,6 +33,12 @@ vi.mock("@/app/actions/debt-actions", () => ({ deleteDebt: mocks.deleteDebt }));
 vi.mock("@/app/actions/plan-actions", () => ({ deletePlan: mocks.deletePlan }));
 vi.mock("@/app/actions/transaction-actions", () => ({
   deleteTransaction: mocks.deleteTransaction,
+}));
+vi.mock("@/app/actions/invoice-actions", () => ({
+  deleteInvoice: mocks.deleteInvoice,
+}));
+vi.mock("@/app/actions/receipt-actions", () => ({
+  deleteReceipt: mocks.deleteReceipt,
 }));
 
 import { CONNECTION_ERROR } from "@/lib/run-action";
@@ -84,6 +93,22 @@ describe("DeleteEntityButton", () => {
       href: "/mensualidades",
     },
     {
+      kind: "invoice" as const,
+      button: "Eliminar factura",
+      title: "¿Eliminar la factura?",
+      action: "deleteInvoice" as const,
+      toast: "Factura eliminada",
+      href: "/facturas",
+    },
+    {
+      kind: "receipt" as const,
+      button: "Eliminar comprobante",
+      title: "¿Eliminar el comprobante?",
+      action: "deleteReceipt" as const,
+      toast: "Comprobante eliminado",
+      href: "/comprobantes",
+    },
+    {
       kind: "transaction" as const,
       button: "Eliminar movimiento",
       title: "¿Eliminar el movimiento?",
@@ -104,7 +129,13 @@ describe("DeleteEntityButton", () => {
       await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith(href));
       expect(mocks.showToast).toHaveBeenCalledWith(toast);
       const called = (
-        ["deleteDebt", "deletePlan", "deleteTransaction"] as const
+        [
+          "deleteDebt",
+          "deletePlan",
+          "deleteInvoice",
+          "deleteReceipt",
+          "deleteTransaction",
+        ] as const
       ).filter((name) => mocks[name].mock.calls.length > 0);
       expect(called).toEqual([action]);
       expect(mocks[action]).toHaveBeenCalledWith("x1");

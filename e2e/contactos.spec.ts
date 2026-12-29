@@ -56,7 +56,7 @@ test("contacto: alta, deuda desde su ficha, lista, renombrar y borrado bloqueado
   // Recién creado no tiene nada.
   await expect(page.getByText("Sin saldo pendiente")).toBeVisible();
   await expect(
-    page.getByText(`Todavía no hay deudas ni mensualidades con ${contact}.`)
+    page.getByText(`Todavía no hay deudas, mensualidades ni facturas con ${contact}.`)
   ).toBeVisible();
   // Enlaces rápidos del teléfono: llamar y, al llevar prefijo, WhatsApp.
   await expect(page.locator('a[href="tel:+5355550101"]')).toBeVisible();

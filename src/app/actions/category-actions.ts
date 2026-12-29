@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { revalidateInvoiceFormHosts } from "@/lib/revalidate-paths";
 import type { ActionResult } from "@/lib/schemas";
 import { SESSION_EXPIRED } from "@/lib/services/context";
 import * as categoryService from "@/lib/services/category-service";
@@ -23,6 +24,7 @@ export async function createCategory(
   if (result.success) {
     revalidatePath("/categorias");
     revalidatePath("/registrar");
+    revalidateInvoiceFormHosts();
   }
   return result;
 }
@@ -40,6 +42,7 @@ export async function renameCategory(
   if (result.success) {
     revalidatePath("/categorias");
     revalidatePath("/registrar");
+    revalidateInvoiceFormHosts();
     revalidatePath("/movimientos");
   }
   return result;
@@ -58,6 +61,7 @@ export async function deleteCategory(
   if (result.success) {
     revalidatePath("/categorias");
     revalidatePath("/registrar");
+    revalidateInvoiceFormHosts();
   }
   return result;
 }
@@ -75,6 +79,7 @@ export async function toggleCategory(
   if (result.success) {
     revalidatePath("/categorias");
     revalidatePath("/registrar");
+    revalidateInvoiceFormHosts();
   }
   return result;
 }

@@ -36,6 +36,7 @@ model Currency {
   ratesTo             ExchangeRate[] @relation("RateTo")
   debts               Debt[]
   paymentPlans        PaymentPlan[]
+  invoices            Invoice[]
 
   @@unique([userId, code])
   @@index([userId, updatedAt])
@@ -94,6 +95,7 @@ model Account {
   cashCounts          CashCount[]
   debts               Debt[]
   paymentPlans        PaymentPlan[]
+  invoices            Invoice[]
   txDenominations     TransactionDenomination[]
   shares              AccountShare[]
 
@@ -112,6 +114,7 @@ model Category {
   active    Boolean  @default(true)
 
   transactions Transaction[]
+  invoices     Invoice[]
 
   @@unique([userId, name, kind])
   @@index([userId, updatedAt])
@@ -148,6 +151,8 @@ model Transaction {
   cashCount         CashCount?
   installment       Installment?
   debtPayment       DebtPayment?
+  invoicePayment    InvoicePayment?
+  receiptLinks      ReceiptLink[]
   denominationLines TransactionDenomination[]
 
   @@index([accountId, occurredAt])
@@ -241,8 +246,9 @@ model Contact {
   phone     String?
   note      String?
 
-  debts Debt[]
-  plans PaymentPlan[]
+  debts    Debt[]
+  plans    PaymentPlan[]
+  invoices Invoice[]
 
   @@index([userId])
   @@index([userId, updatedAt])
@@ -331,6 +337,108 @@ model DebtPayment {
   paidAt        DateTime    @default(now())
 }
 
+// Factura: algo concreto por pagar o por cobrar. No es dinero movido: mientras
+// está pendiente no toca saldos ni ingresos/gastos; solo lo hacen sus pagos,
+// que crean un movimiento en una cuenta. VENCIDA y «pagada en parte» son
+// estados derivados (dueAt pasado / suma de pagos).
+model Invoice {
+  id          String    @id @default(cuid())
+  updatedAt   DateTime  @default(now()) @updatedAt // sync móvil: pull incremental
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  direction   String // RECEIVABLE | PAYABLE (como Debt)
+  number      String?
+  description String
+  contactId   String?
+  contact     Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  // Clasifica los movimientos de sus pagos (gasto o ingreso según direction).
+  categoryId  String?
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  currencyId  String
+  currency    Currency  @relation(fields: [currencyId], references: [id])
+  totalMinor  Int
+  issuedAt    DateTime  @default(now())
+  dueAt       DateTime?
+  // Cuenta habitual para pagarla o cobrarla. A diferencia de Debt.accountId
+  // puede estar en OTRA moneda: el pago se convierte con su tasa.
+  accountId   String?
+  account     Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  note        String?
+  status      String    @default("OPEN") // OPEN | PAID | CANCELLED
+  createdAt   DateTime  @default(now())
+
+  payments     InvoicePayment[]
+  receiptLinks ReceiptLink[]
+
+  @@index([userId])
+  @@index([userId, updatedAt])
+}
+
+// Pago (o cobro) de una factura. amountMinor va SIEMPRE en la moneda de la
+// factura, aunque el movimiento esté en la de la cuenta. transactionId null =
+// pagada sin tocar ninguna cuenta. Cascade es solo la red de seguridad: los
+// servicios borran el pago a mano para reabrir la factura.
+model InvoicePayment {
+  id            String       @id @default(cuid())
+  updatedAt     DateTime     @default(now()) @updatedAt // sync móvil: pull incremental
+  invoiceId     String
+  invoice       Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  transactionId String?      @unique
+  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  amountMinor   Int
+  paidAt        DateTime     @default(now())
+
+  receiptLinks ReceiptLink[]
+
+  @@index([invoiceId])
+}
+
+// Comprobante de pago: foto, PDF o referencia (al menos una de las dos cosas).
+// El archivo vive en el almacén privado (src/lib/storage.ts); aquí solo su
+// clave, que nunca sale del servidor. Sin vínculos = guardado sin vincular.
+model Receipt {
+  id        String   @id @default(cuid())
+  updatedAt DateTime @default(now()) @updatedAt // sync móvil: pull incremental
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reference String?
+  note      String?
+  issuedAt  DateTime @default(now())
+  fileKey   String?  @unique
+  fileName  String?
+  fileType  String?
+  fileSize  Int?
+  createdAt DateTime @default(now())
+
+  links ReceiptLink[]
+
+  @@index([userId, issuedAt])
+  @@index([userId, updatedAt])
+}
+
+// Qué respalda un comprobante. Cada fila rellena UNA de las tres claves:
+// invoicePaymentId es solo para los pagos sin movimiento (el comprobante es su
+// única prueba); un pago hecho con una cuenta se respalda en su movimiento.
+model ReceiptLink {
+  id               String          @id @default(cuid())
+  updatedAt        DateTime        @default(now()) @updatedAt // sync móvil: pull incremental
+  receiptId        String
+  receipt          Receipt         @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  invoiceId        String?
+  invoice          Invoice?        @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  transactionId    String?
+  transaction      Transaction?    @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  invoicePaymentId String?
+  invoicePayment   InvoicePayment? @relation(fields: [invoicePaymentId], references: [id], onDelete: Cascade)
+
+  @@unique([receiptId, invoiceId])
+  @@unique([receiptId, transactionId])
+  @@unique([receiptId, invoicePaymentId])
+  @@index([invoiceId])
+  @@index([transactionId])
+  @@index([invoicePaymentId])
+}
+
 model User {
   id             String   @id @default(cuid())
   updatedAt      DateTime @default(now()) @updatedAt // sync móvil: pull incremental
@@ -353,6 +461,8 @@ model User {
   contacts       Contact[]
   debts          Debt[]
   paymentPlans   PaymentPlan[]
+  invoices       Invoice[]
+  receipts       Receipt[]
   accountShares  AccountShare[]
   syncTombstones SyncTombstone[]
   syncOperations SyncOperation[]
@@ -394,7 +504,7 @@ model AccountShare {
 // ── Sincronización con la app móvil (Changebox Android) ─────────────────────
 // Lápida de un borrado: el pull incremental la entrega para que el móvil
 // borre la fila local. Solo se registran los borrados RAÍZ (cuenta, grupo,
-// categoría, denominación, movimiento, deuda, plan, contacto); los hijos
+// categoría, denominación, movimiento, deuda, plan, contacto, factura, comprobante); los hijos
 // caen en el móvil por las mismas cascadas que aquí.
 model SyncTombstone {
   id         String   @id @default(cuid())
