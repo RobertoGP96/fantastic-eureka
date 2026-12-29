@@ -126,7 +126,7 @@ export default async function FacturasPage({
           <EmptyState
             icon={ReceiptText}
             title="Sin facturas registradas"
-            description="Anota lo que tienes que pagar o cobrar y regístralo con el saldo de tus cuentas."
+            description="Agrupa los gastos de un evento, una compra o un servicio: en tu cuenta se verá una sola operación con el total."
             cta={
               <PanelButton
                 panel={NEW_INVOICE_PANEL}
@@ -181,7 +181,7 @@ export default async function FacturasPage({
       <PanelDrawer
         panel={NEW_INVOICE_PANEL}
         title="Nueva factura"
-        description="Guardarla no cambia tus saldos: eso lo hace cada pago."
+        description="Reúne varios gastos en una sola operación. Tus saldos cambian al pagarla."
       >
         <InvoiceForm {...formOptions} />
       </PanelDrawer>

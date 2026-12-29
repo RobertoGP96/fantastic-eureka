@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronRight, HandCoins, ReceiptText } from "lucide-react";
+import { ChevronRight, HandCoins, Pencil, ReceiptText } from "lucide-react";
 import { ROW_LINK } from "@/components/debt-card";
 import { DeleteEntityButton } from "@/components/delete-entity-button";
 import { DueBadge } from "@/components/due-badge";
@@ -40,6 +40,7 @@ import {
   fmtSignedMinor,
 } from "@/lib/format";
 import {
+  invoiceItemsLabel,
   invoicePaidLabel,
   invoiceStatusLabel,
   invoiceTone,
@@ -65,11 +66,12 @@ const COLUMN =
 const MOBILE_ORDER = {
   summary: "order-1 @4xl/main:order-none",
   payment: "order-2 @4xl/main:order-none",
-  history: "order-3 @4xl/main:order-none",
-  receipts: "order-4 @4xl/main:order-none",
-  details: "order-5 @4xl/main:order-none",
-  contact: "order-6 @4xl/main:order-none",
-  manage: "order-7 @4xl/main:order-none",
+  items: "order-3 @4xl/main:order-none",
+  history: "order-4 @4xl/main:order-none",
+  receipts: "order-5 @4xl/main:order-none",
+  details: "order-6 @4xl/main:order-none",
+  contact: "order-7 @4xl/main:order-none",
+  manage: "order-8 @4xl/main:order-none",
 } as const;
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
@@ -109,6 +111,10 @@ export default async function FacturaDetallePage({
       currency: { select: { id: true, code: true, decimalPlaces: true } },
       account: { select: { id: true, name: true, currencyId: true } },
       receiptLinks: { select: { receipt: { select: RECEIPT_OPTION_SELECT } } },
+      items: {
+        orderBy: { position: "asc" },
+        select: { id: true, description: true, amountMinor: true },
+      },
       payments: {
         orderBy: { paidAt: "desc" },
         select: {
@@ -220,6 +226,51 @@ export default async function FacturaDetallePage({
       <PageBody>
         <div className="grid grid-cols-1 gap-5 @4xl/main:grid-cols-12">
           <div className={`${COLUMN} @4xl/main:col-span-8`}>
+            {invoice.items.length > 0 && (
+              <Section
+                title="Desglose"
+                className={MOBILE_ORDER.items}
+                action={
+                  !isCancelled && (
+                    <PanelButton
+                      panel={EDIT_INVOICE_PANEL}
+                      className={buttonVariants({ variant: "ghost", size: "sm" })}
+                    >
+                      <Pencil className="size-3.5" />
+                      {receivable ? "Editar conceptos" : "Editar gastos"}
+                    </PanelButton>
+                  )
+                }
+              >
+                <Card padding="none" className="overflow-hidden">
+                  <ul className="divide-y divide-line-2">
+                    {invoice.items.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex items-baseline justify-between gap-4 px-4 py-3"
+                      >
+                        <span className="min-w-0 text-sm font-medium break-words text-heading">
+                          {item.description}
+                        </span>
+                        <span className="money flex-none text-sm font-semibold whitespace-nowrap text-heading">
+                          {fmtMinor(item.amountMinor, invoice.currency)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="flex items-baseline justify-between gap-4 border-t border-line bg-subtle px-4 py-3">
+                    <span className="text-sm text-muted">
+                      Total ·{" "}
+                      {invoiceItemsLabel(invoice.direction, invoice.items.length)}
+                    </span>
+                    <span className="money flex-none text-[15px] font-semibold whitespace-nowrap text-heading">
+                      {fmtMinor(invoice.totalMinor, invoice.currency)}
+                    </span>
+                  </div>
+                </Card>
+              </Section>
+            )}
+
             <Section
               title={receivable ? "Cobros" : "Pagos"}
               className={MOBILE_ORDER.history}
@@ -474,6 +525,10 @@ export default async function FacturaDetallePage({
               categoryId: invoice.categoryId,
               currencyId: invoice.currencyId,
               total: minorToAmountInput(invoice.totalMinor, invoice.currency),
+              items: invoice.items.map((item) => ({
+                description: item.description,
+                amount: minorToAmountInput(item.amountMinor, invoice.currency),
+              })),
               issuedAt: toLocalDateISO(invoice.issuedAt),
               dueAt: invoice.dueAt ? toLocalDateISO(invoice.dueAt) : "",
               accountId: invoice.accountId,

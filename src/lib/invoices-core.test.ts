@@ -8,6 +8,7 @@ import {
   invoiceStatusLabel,
   invoiceSubtitle,
   invoiceTone,
+  readItemDrafts,
 } from "./invoices-core";
 
 describe("estado de una factura", () => {
@@ -55,11 +56,44 @@ describe("textos", () => {
     expect(
       invoiceSubtitle({ ...base, number: "A-1", contactName: "Ana" })
     ).toBe("N.º A-1 · Ana");
+    expect(invoiceSubtitle({ ...base, itemCount: 0 })).toBe("Factura por pagar");
+    expect(invoiceSubtitle({ ...base, itemCount: 1 })).toBe(
+      "Factura por pagar · 1 gasto"
+    );
+    expect(
+      invoiceSubtitle({ ...base, direction: "RECEIVABLE", itemCount: 2 })
+    ).toBe("Factura por cobrar · 2 conceptos");
   });
 
   it("pagar es gasto y cobrar es ingreso", () => {
     expect(invoiceKind("PAYABLE")).toBe("EXPENSE");
     expect(invoiceKind("RECEIVABLE")).toBe("INCOME");
+  });
+});
+
+describe("readItemDrafts", () => {
+  const USD = { decimalPlaces: 2 };
+  const drafts = (...rows: [string, string][]) =>
+    rows.map(([description, amount]) => ({ description, amount }));
+
+  it("suma en unidades menores e ignora las filas vacías", () => {
+    expect(
+      readItemDrafts(drafts([" Bebidas ", "0,10"], ["", " "], ["Hielo", "0.20"]), USD)
+    ).toEqual({
+      items: drafts(["Bebidas", "0,10"], ["Hielo", "0.20"]),
+      totalMinor: 30,
+      complete: true,
+    });
+  });
+
+  it.each([
+    ["sin filas", drafts(["", ""])],
+    ["sin monto", drafts(["Bebidas", "5"], ["Hielo", ""])],
+    ["sin descripción", drafts(["Bebidas", "5"], ["", "3"])],
+    ["monto que no se lee", drafts(["Bebidas", "5"], ["Hielo", "x"])],
+    ["monto cero", drafts(["Bebidas", "5"], ["Hielo", "0"])],
+  ])("incompleto: %s", (_, rows) => {
+    expect(readItemDrafts(rows, USD).complete).toBe(false);
   });
 });
 

@@ -9,6 +9,8 @@
 // Reglas:
 //   · El pago se apunta en la moneda de la FACTURA, aunque la cuenta use otra.
 //   · El pendiente se relee con la factura bloqueada (anti doble envío).
+//   · Con desglose (`items`), el total es la suma de sus gastos. Los gastos no
+//     son movimientos: el pago crea UNO solo, por lo que se pague.
 //   · Con pagos registrados no cambian ni la dirección ni la moneda, y el
 //     total no puede bajar de lo ya pagado.
 //   · Anular conserva los pagos ya hechos; una anulada no se paga ni se edita
@@ -21,7 +23,7 @@ import {
   syncInvoiceStatus,
 } from "@/lib/invoices";
 import { invoiceKind, invoiceStatusFor } from "@/lib/invoices-core";
-import { parseAmountToMinor, PRISMA_INT_MAX } from "@/lib/money";
+import { parseAmountToMinor, PRISMA_INT_MAX, sumMinor } from "@/lib/money";
 import {
   ActionError,
   createInvoiceSchema,
@@ -54,6 +56,36 @@ interface CurrentRefs {
   accountId?: string | null;
 }
 
+/** Un gasto del desglose, listo para guardar. */
+interface ItemRow {
+  description: string;
+  amountMinor: number;
+}
+
+/** Montos del desglose en unidades menores, o el motivo del rechazo. */
+function parseItems(
+  items: NonNullable<InvoiceFields["items"]>,
+  currency: { decimalPlaces: number }
+): { ok: true; rows: ItemRow[] } | { ok: false; error: string } {
+  const rows: ItemRow[] = [];
+  for (const { description, amount } of items) {
+    const amountMinor = parseAmountToMinor(amount, currency);
+    if (amountMinor <= 0) {
+      return {
+        ok: false,
+        error: `El monto de «${description}» debe ser mayor que cero`,
+      };
+    }
+    rows.push({ description, amountMinor });
+  }
+  return { ok: true, rows };
+}
+
+const createItems = (tx: Db, invoiceId: string, rows: ItemRow[]) =>
+  tx.invoiceItem.createMany({
+    data: rows.map((row, position) => ({ ...row, invoiceId, position })),
+  });
+
 /** Valida moneda, contacto, categoría y cuenta; todas del usuario. */
 async function checkInvoiceFields(
   db: Db,
@@ -64,6 +96,7 @@ async function checkInvoiceFields(
   | {
       ok: true;
       totalMinor: number;
+      items: ItemRow[];
       currency: { code: string; decimalPlaces: number };
     }
   | { ok: false; error: string }
@@ -100,14 +133,22 @@ async function checkInvoiceFields(
     }
   }
 
-  const totalMinor = parseAmountToMinor(data.total, currency);
+  const items = parseItems(data.items ?? [], currency);
+  if (!items.ok) return items;
+  if (items.rows.length === 0 && data.total === undefined) {
+    return { ok: false, error: "El monto es obligatorio" };
+  }
+  const totalMinor =
+    items.rows.length > 0
+      ? sumMinor(items.rows.map((row) => row.amountMinor))
+      : parseAmountToMinor(data.total ?? "0", currency);
   if (totalMinor <= 0) {
     return { ok: false, error: "El total debe ser mayor que cero" };
   }
   if (totalMinor > PRISMA_INT_MAX) {
     return { ok: false, error: "Monto demasiado grande" };
   }
-  return { ok: true, totalMinor, currency };
+  return { ok: true, totalMinor, items: items.rows, currency };
 }
 
 /**
@@ -147,7 +188,7 @@ export async function createInvoice(
               options.contactId
             )
           : null);
-      return tx.invoice.create({
+      const created = await tx.invoice.create({
         data: {
           id: clientIdOrUndefined(options.id),
           userId,
@@ -165,6 +206,10 @@ export async function createInvoice(
           status: "OPEN",
         },
       });
+      if (check.items.length > 0) {
+        await createItems(tx, created.id, check.items);
+      }
+      return created;
     });
     return { success: true, data: { id: invoice.id } };
   } catch (error) {
@@ -172,7 +217,11 @@ export async function createInvoice(
   }
 }
 
-/** Reemplaza los datos de la factura (el formulario manda todos los campos). */
+/**
+ * Reemplaza los datos de la factura (el formulario manda todos los campos). El
+ * desglose también se reemplaza entero, salvo que `items` no venga: entonces
+ * se conserva, y el total no puede contradecirlo.
+ */
 export async function updateInvoice(
   { db, userId }: ServiceContext,
   input: unknown
@@ -216,6 +265,27 @@ export async function updateInvoice(
           throw new ActionError(
             `El total no puede ser menor que lo ya registrado (${fmtMinor(paid, check.currency)})`
           );
+        }
+      }
+
+      if (data.items === undefined) {
+        // Cliente que no conoce el desglose: no lo borra sin querer.
+        const current = await tx.invoiceItem.findMany({
+          where: { invoiceId: invoice.id },
+          select: { amountMinor: true },
+        });
+        if (
+          current.length > 0 &&
+          sumMinor(current.map((item) => item.amountMinor)) !== check.totalMinor
+        ) {
+          throw new ActionError(
+            "El total sale de los gastos de la factura: cambia los gastos para cambiarlo"
+          );
+        }
+      } else {
+        await tx.invoiceItem.deleteMany({ where: { invoiceId: invoice.id } });
+        if (check.items.length > 0) {
+          await createItems(tx, invoice.id, check.items);
         }
       }
 

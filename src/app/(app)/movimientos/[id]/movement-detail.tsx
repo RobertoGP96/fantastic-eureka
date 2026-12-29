@@ -25,7 +25,7 @@ import {
   type CommitmentTone,
 } from "@/lib/commitment-tones";
 import { toLocalDateISO } from "@/lib/dates";
-import { invoiceTone } from "@/lib/invoices-core";
+import { invoiceItemsLabel, invoiceTone } from "@/lib/invoices-core";
 import {
   fmtDate,
   fmtDateTime,
@@ -75,6 +75,8 @@ interface LinkedPlan {
 }
 
 interface LinkedInvoice {
+  /** Gastos de su desglose: se ven en la factura, no aquí. */
+  _count: { items: number };
   id: string;
   description: string;
   direction: string;
@@ -488,11 +490,19 @@ export function MovementDetail({
                         />
                       }
                       title={linkedInvoice.description}
-                      subtitle={`Factura · ${
+                      subtitle={[
+                        "Factura",
                         DEBT_DIRECTION_LABELS[
                           linkedInvoice.direction as DebtDirection
-                        ] ?? linkedInvoice.direction
-                      }`}
+                        ] ?? linkedInvoice.direction,
+                        linkedInvoice._count.items > 0 &&
+                          invoiceItemsLabel(
+                            linkedInvoice.direction,
+                            linkedInvoice._count.items
+                          ),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     />
                   )}
                   {linkedContact && (

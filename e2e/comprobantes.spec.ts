@@ -25,6 +25,7 @@ test("comprobante: pagar una factura solo con él, verlo, protegerlo y vincularl
   await page.goto("/facturas#panel=nueva-factura");
   const form = page.getByRole("dialog", { name: "Nueva factura" });
   await form.getByLabel("Concepto").fill(description);
+  await form.getByRole("button", { name: "Un solo monto" }).click();
   await form.getByLabel("Monto total").fill("800");
   await selectOption(page, "Moneda", "CUP");
   await form.getByRole("button", { name: "Crear factura" }).click();

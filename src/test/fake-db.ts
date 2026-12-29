@@ -61,6 +61,7 @@ const MODELS = [
   "cashCount",
   "debtPayment",
   "invoice",
+  "invoiceItem",
   "invoicePayment",
   "receipt",
   "receiptLink",
@@ -131,6 +132,7 @@ const FOREIGN_KEYS: (Link & {
     key: "contactId",
     onDelete: "setNull",
   },
+  { parent: "invoice", model: "invoiceItem", key: "invoiceId", onDelete: "cascade" },
   { parent: "receipt", model: "receiptLink", key: "receiptId", onDelete: "cascade" },
   {
     parent: "invoicePayment",
@@ -311,6 +313,17 @@ export function createFakeDb(
           };
           rows[model].push(row);
           return { ...row };
+        }),
+      createMany: async ({ data }: { data: Row[] }) =>
+        write("createMany", () => {
+          for (const item of data) {
+            rows[model].push({
+              ...created(item),
+              id: item.id ?? `${model}-${++sequence}`,
+              updatedAt: now(),
+            });
+          }
+          return { count: data.length };
         }),
       update: async ({ where, data }: QueryArgs) =>
         write("update", () => {

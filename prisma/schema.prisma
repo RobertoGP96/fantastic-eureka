@@ -356,6 +356,7 @@ model Invoice {
   category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   currencyId  String
   currency    Currency  @relation(fields: [currencyId], references: [id])
+  // Con desglose (`items`), SIEMPRE la suma de sus montos.
   totalMinor  Int
   issuedAt    DateTime  @default(now())
   dueAt       DateTime?
@@ -367,6 +368,7 @@ model Invoice {
   status      String    @default("OPEN") // OPEN | PAID | CANCELLED
   createdAt   DateTime  @default(now())
 
+  items        InvoiceItem[]
   payments     InvoicePayment[]
   receiptLinks ReceiptLink[]
 
@@ -378,6 +380,20 @@ model Invoice {
 // factura, aunque el movimiento esté en la de la cuenta. transactionId null =
 // pagada sin tocar ninguna cuenta. Cascade es solo la red de seguridad: los
 // servicios borran el pago a mano para reabrir la factura.
+// Gasto (o concepto, si se cobra) dentro de una factura, en su moneda. No es un
+// movimiento: en la cuenta solo se ve el pago. Sin `updatedAt`: se reemplazan
+// enteros con la factura y viajan dentro de ella en el pull móvil.
+model InvoiceItem {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  position    Int
+  description String
+  amountMinor Int
+
+  @@index([invoiceId])
+}
+
 model InvoicePayment {
   id            String       @id @default(cuid())
   updatedAt     DateTime     @default(now()) @updatedAt // sync móvil: pull incremental

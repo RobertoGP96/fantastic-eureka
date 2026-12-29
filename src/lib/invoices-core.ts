@@ -4,6 +4,7 @@
 
 import { debtTone, type CommitmentTone } from "@/lib/commitment-tones";
 import type { CategoryKind, InvoiceStatus } from "@/lib/domain";
+import { amountOrNull } from "@/lib/op-rate";
 
 /** Estado tras un cambio de total o de pagos. CANCELLED no pasa por aquí. */
 export function invoiceStatusFor(
@@ -46,21 +47,71 @@ export function invoicePaidLabel(
 
 /**
  * Segunda línea de una factura: número y contacto, lo que haya. Sin ninguno,
- * al menos la dirección (el color solo no basta para distinguirla).
+ * al menos la dirección (el color solo no basta para distinguirla). Detrás,
+ * cuántos gastos agrupa.
  */
 export function invoiceSubtitle(invoice: {
   direction: string;
   number: string | null;
   contactName: string | null;
+  itemCount?: number;
 }): string {
   const parts = [
     invoice.number && `N.º ${invoice.number}`,
     invoice.contactName,
   ].filter(Boolean);
-  if (parts.length > 0) return parts.join(" · ");
-  return invoice.direction === "RECEIVABLE"
-    ? "Factura por cobrar"
-    : "Factura por pagar";
+  if (parts.length === 0) {
+    parts.push(
+      invoice.direction === "RECEIVABLE"
+        ? "Factura por cobrar"
+        : "Factura por pagar"
+    );
+  }
+  if (invoice.itemCount) {
+    parts.push(invoiceItemsLabel(invoice.direction, invoice.itemCount));
+  }
+  return parts.join(" · ");
+}
+
+/** «4 gastos»; lo que se cobra no es un gasto: «4 conceptos». */
+export function invoiceItemsLabel(direction: string, count: number): string {
+  const noun = direction === "RECEIVABLE" ? "concepto" : "gasto";
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** Tope de gastos por factura (lo aplica el schema). */
+export const MAX_INVOICE_ITEMS = 100;
+
+/** Fila del desglose tal como se escribe en el formulario. */
+export interface InvoiceItemDraft {
+  description: string;
+  amount: string;
+}
+
+/**
+ * Lee el desglose a medio escribir: las filas vacías no cuentan y `complete`
+ * exige descripción y monto en las demás (y al menos una). El total suma lo
+ * que ya se entiende, para verlo crecer mientras se teclea.
+ */
+export function readItemDrafts(
+  drafts: readonly InvoiceItemDraft[],
+  currency: { decimalPlaces: number } | undefined
+): { items: InvoiceItemDraft[]; totalMinor: number; complete: boolean } {
+  const items = drafts
+    .map(({ description, amount }) => ({
+      description: description.trim(),
+      amount: amount.trim(),
+    }))
+    .filter(({ description, amount }) => description || amount);
+  const amounts = items.map(({ amount }) => amountOrNull(amount, currency));
+  return {
+    items,
+    totalMinor: amounts.reduce<number>((sum, minor) => sum + (minor ?? 0), 0),
+    complete:
+      items.length > 0 &&
+      items.every(({ description }) => description) &&
+      amounts.every((minor) => minor !== null),
+  };
 }
 
 /** Tono del mapa de compromisos; vencida manda sobre la dirección. */

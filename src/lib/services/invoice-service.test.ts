@@ -101,6 +101,102 @@ describe("createInvoice", () => {
   });
 });
 
+describe("desglose en gastos", () => {
+  const EVENT = {
+    description: "Cumpleaños",
+    total: undefined,
+    items: [
+      { description: "Bebidas", amount: "300" },
+      { description: " Transporte ", amount: "200" },
+    ],
+  };
+  const items = () =>
+    fake.rows.invoiceItem.map(({ position, description, amountMinor }) => [
+      position,
+      description,
+      amountMinor,
+    ]);
+  const update = (id: string, over: Record<string, unknown>) =>
+    updateInvoice(ctx, { id, ...FIELDS, description: "Cumpleaños", ...over });
+
+  it("el total es la suma, y pagarla crea UN movimiento con ese total", async () => {
+    // El total que mande el cliente no cuenta: manda la suma.
+    const id = await create({ ...EVENT, total: "9" });
+    expect(invoice().totalMinor).toBe(500);
+    expect(items()).toEqual([
+      [0, "Bebidas", 300],
+      [1, "Transporte", 200],
+    ]);
+    expect(fake.rows.transaction).toHaveLength(0);
+
+    await pay(id, "500");
+    expect(fake.rows.transaction).toMatchObject([
+      { kind: "EXPENSE", amountMinor: 500, note: "Factura · Cumpleaños" },
+    ]);
+    expect(invoice().status).toBe("PAID");
+  });
+
+  it.each([
+    [[{ description: "Hielo", amount: "0" }], "El monto de «Hielo» debe ser mayor que cero"],
+    [[{ description: " ", amount: "5" }], "Describe cada gasto de la factura"],
+    [
+      [
+        { description: "a", amount: "2000000000" },
+        { description: "b", amount: "2000000000" },
+      ],
+      "Monto demasiado grande",
+    ],
+    [[], "El monto es obligatorio"],
+  ])("rechaza %o", async (rows, error) => {
+    expect(
+      await createInvoice(ctx, { ...FIELDS, total: undefined, items: rows })
+    ).toEqual({ success: false, error });
+    expect(fake.rows.invoice).toHaveLength(0);
+    expect(fake.rows.invoiceItem).toHaveLength(0);
+  });
+
+  it("añadir un gasto a una pagada la reabre por la diferencia", async () => {
+    const id = await create(EVENT);
+    await pay(id, "500");
+    await update(id, {
+      items: [...EVENT.items, { description: "Hielo", amount: "50" }],
+    });
+    expect(invoice()).toMatchObject({ totalMinor: 550, status: "OPEN" });
+    expect(items()).toHaveLength(3);
+  });
+
+  it("no baja de lo pagado, y el rechazo conserva los gastos", async () => {
+    const id = await create(EVENT);
+    await pay(id, "400");
+    const result = await update(id, { items: [EVENT.items[0]] });
+    expect(result.success).toBe(false);
+    expect(items()).toHaveLength(2);
+  });
+
+  it("sin `items` se conserva el desglose y el total no lo contradice", async () => {
+    const id = await create(EVENT);
+    expect(await update(id, { total: "700" })).toEqual({
+      success: false,
+      error:
+        "El total sale de los gastos de la factura: cambia los gastos para cambiarlo",
+    });
+    expect((await update(id, { total: "500", note: "Sala" })).success).toBe(true);
+    expect(invoice().note).toBe("Sala");
+    expect(items()).toHaveLength(2);
+  });
+
+  it("[] lo quita, y eliminar la factura borra sus gastos", async () => {
+    const id = await create(EVENT);
+    await update(id, { total: "700", items: [] });
+    expect(items()).toEqual([]);
+    expect(invoice().totalMinor).toBe(700);
+
+    await update(id, { total: undefined, items: EVENT.items });
+    await deleteInvoice(ctx, id);
+    expect(items()).toEqual([]);
+  });
+});
+
 describe("payInvoice", () => {
   it("un pago parcial crea el gasto y deja la factura pendiente; el resto la salda", async () => {
     const id = await create({ categoryId: "luz" });

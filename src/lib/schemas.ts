@@ -3,6 +3,7 @@
 // los decimales de la moneda), por eso aquí solo se valida la forma.
 import { z } from "zod";
 import { MAX_WIDGETS } from "@/lib/dashboard-prefs";
+import { MAX_INVOICE_ITEMS } from "@/lib/invoices-core";
 import {
   ACCOUNT_TYPES,
   CURRENCY_KINDS,
@@ -306,6 +307,16 @@ export const debtPaymentSchema = z.object({
 
 // Campos de una factura, iguales al crear y al editar (la edición manda el
 // formulario entero: un opcional ausente se guarda como «sin dato»).
+const invoiceItem = z.object({
+  description: z
+    .string()
+    .trim()
+    .min(1, "Describe cada gasto de la factura")
+    .max(120, "La descripción de un gasto admite hasta 120 caracteres"),
+  // En la moneda de la factura.
+  amount: amountText,
+});
+
 const invoiceFields = {
   direction: z.enum(DEBT_DIRECTIONS),
   description: z
@@ -323,7 +334,17 @@ const invoiceFields = {
   contactName: z.string().trim().min(1).max(60).optional(),
   categoryId: idSchema.nullish(),
   currencyId: idSchema,
-  total: amountText,
+  // Obligatorio sin desglose (lo comprueba el servicio); con desglose se
+  // ignora: el total es la suma de `items`.
+  total: amountText.optional(),
+  // Al editar: ausente = conservar el desglose; [] o null = quitarlo.
+  items: z
+    .array(invoiceItem)
+    .max(
+      MAX_INVOICE_ITEMS,
+      `Una factura admite hasta ${MAX_INVOICE_ITEMS} gastos`
+    )
+    .nullish(),
   issuedAt: optionalDate,
   dueAt: optionalDate,
   // Cuenta habitual; puede estar en otra moneda que la factura.
